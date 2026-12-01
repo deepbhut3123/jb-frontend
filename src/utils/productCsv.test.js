@@ -20,6 +20,17 @@ test('import rejects duplicate part codes and invalid prices without sending tho
   assert.equal(result.errors.length, 2);
 });
 
+test('import keeps category paths from skipped products and category-only rows', () => {
+  const csv = `${exportProductsCsv([])}JB-01,Valve,,Valves,Steel,Stainless,,18,INR,-1,0,Yes,\r\n,,,Pumps,Hydraulic,,,,,,,,\r\n`;
+  const result = importProductsCsv(csv);
+  assert.equal(result.products.length, 0);
+  assert.equal(result.errors.length, 1);
+  assert.deepEqual(result.categories, [
+    { category: 'Valves', subCategory: 'Steel', subSubCategory: 'Stainless' },
+    { category: 'Pumps', subCategory: 'Hydraulic', subSubCategory: '' },
+  ]);
+});
+
 test('import requires the template columns', () => {
   assert.throws(() => importProductsCsv('Part Code,Description\nJB-01,Valve'), /Missing columns/);
 });

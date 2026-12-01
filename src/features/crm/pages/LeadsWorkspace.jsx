@@ -133,6 +133,7 @@ function LeadsPanel({ leads, setLeads, isAdmin, users, token, currentUser, leadO
     nextFollowUp: "",
   });
   const filteredLeads = leads;
+  useEffect(() => { finishLeadTableEnhancements(leads); }, [leads]);
   const assignableUsers = isAdmin
     ? users
     : [{ _id: currentUser.id, name: currentUser.name, roleLabel: "User" }];
@@ -181,7 +182,6 @@ function LeadsPanel({ leads, setLeads, isAdmin, users, token, currentUser, leadO
   function commitLeads(nextLeads) {
     cleanupLeadTableEnhancements();
     setLeads([...nextLeads]);
-    finishLeadTableEnhancements(nextLeads);
   }
   useEffect(() => {
     function refreshLeads(event) {
@@ -189,7 +189,6 @@ function LeadsPanel({ leads, setLeads, isAdmin, users, token, currentUser, leadO
       if (!Array.isArray(nextLeads)) return;
       cleanupLeadTableEnhancements();
       setLeads([...nextLeads]);
-      finishLeadTableEnhancements(nextLeads);
     }
     window.addEventListener("jb:leads-refreshed", refreshLeads);
     return () => window.removeEventListener("jb:leads-refreshed", refreshLeads);

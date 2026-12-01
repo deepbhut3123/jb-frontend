@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { AutoComplete, Select, Tooltip } from 'antd';
-import { ClipboardList, Edit3, LoaderCircle, Plus, Search, Trash2, X } from 'lucide-react';
+import { ClipboardList, Download, Edit3, LoaderCircle, Plus, Search, Trash2, X } from 'lucide-react';
 import { toast } from 'react-toastify';
 import dayjs from 'dayjs';
 import { api, getSession } from '../../../services/api.js';
@@ -9,11 +9,31 @@ import { formatDisplayDate } from '../CrmUtils.jsx';
 import { LeadDropdown } from '../CrmControls.jsx';
 import LoadingButton from '../../../components/LoadingButton.jsx';
 import { navigate } from '../../../utils/navigation.js';
+import { downloadSalesOrderExcel, downloadSalesOrdersExcel } from '../../../utils/salesOrderExport.js';
 
 const emptyItem = () => ({ productId: '', productCode: '', productName: '', description: '', unit: '', quantity: 1, unitPrice: '', taxRate: 0 });
 const emptyForm = () => ({ customerLeadId: '', contactPersonId: '', contactPersonKey: '', company: '', contactName: '', email: '', phone: '', address: '', orderDate: dayjs().format('YYYY-MM-DD'), status: 'Pending', freightPacking: 0, notes: '', items: [emptyItem()] });
 const currency = new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR', maximumFractionDigits: 2 });
 const orderStatuses = ['Pending', 'Processing', 'Completed', 'Cancelled'];
+const exportPeriods = [
+  { value: 'today', label: 'Today' },
+  { value: '7', label: 'Last 7 days' },
+  { value: '30', label: 'Last 30 days' },
+  { value: '90', label: 'Last 90 days' },
+  { value: 'month', label: 'This month' },
+  { value: 'previousMonth', label: 'Previous month' },
+  { value: 'all', label: 'All dates' },
+  { value: 'custom', label: 'Custom dates' },
+];
+
+function exportDates(period, from, to) {
+  const today = dayjs();
+  if (period === 'all') return { dateFrom: '', dateTo: '' };
+  if (period === 'custom') return { dateFrom: from, dateTo: to };
+  if (period === 'month') return { dateFrom: today.startOf('month').format('YYYY-MM-DD'), dateTo: today.format('YYYY-MM-DD') };
+  if (period === 'previousMonth') return { dateFrom: today.subtract(1, 'month').startOf('month').format('YYYY-MM-DD'), dateTo: today.subtract(1, 'month').endOf('month').format('YYYY-MM-DD') };
+  return { dateFrom: today.subtract(Number(period === 'today' ? 1 : period) - 1, 'day').format('YYYY-MM-DD'), dateTo: today.format('YYYY-MM-DD') };
+}
 
 function orderTotal(form) {
   return Number(form.items.reduce((sum, item) => sum + (Number(item.quantity) || 0) * (Number(item.unitPrice) || 0), 0) + (Number(form.freightPacking) || 0));
@@ -38,6 +58,11 @@ function SalesOrdersWorkspace({ token }) {
   const [form, setForm] = useState(emptyForm);
   const [deleteDialog, setDeleteDialog] = useState(null);
   const [pendingStatuses, setPendingStatuses] = useState({});
+  const [exportDialog, setExportDialog] = useState(false);
+  const [exportPeriod, setExportPeriod] = useState('30');
+  const [customFrom, setCustomFrom] = useState('');
+  const [customTo, setCustomTo] = useState('');
+  const [exporting, setExporting] = useState(false);
   const dialogMode = dialog?.mode;
   const selectedCompany = companies.find((lead) => String(lead._id) === String(form.customerLeadId));
   const companyPeople = selectedCompany?.companyPersons || [];
@@ -180,10 +205,33 @@ function SalesOrdersWorkspace({ token }) {
     updateItem(index, { productId: product._id, productCode: code, productName: code, description: product.description || product.name || '', unit: product.unit || '', unitPrice: Number(product.finalRate ?? product.mrp ?? product.salePrice ?? 0), taxRate: product.taxRate ?? 0 });
   }
 
+  async function exportBulk(event) {
+    event.preventDefault();
+    const { dateFrom, dateTo } = exportDates(exportPeriod, customFrom, customTo);
+    if (exportPeriod === 'custom' && (!dateFrom || !dateTo)) return toast.error('Select both custom dates.');
+    if (dateFrom && dateTo && dateFrom > dateTo) return toast.error('The start date must be on or before the end date.');
+    setExporting(true);
+    try {
+      const params = { page: 1, limit: 100, dateFrom, dateTo };
+      const first = await api.salesOrders(token, params);
+      const allOrders = [...(first.orders || [])];
+      const totalPages = first.pagination?.totalPages || 1;
+      for (let page = 2; page <= totalPages; page += 1) {
+        const result = await api.salesOrders(token, { ...params, page });
+        allOrders.push(...(result.orders || []));
+      }
+      if (!allOrders.length) return toast.info('No sales orders found for those dates.');
+      await downloadSalesOrdersExcel(allOrders, { dateFrom, dateTo, includeAmounts: showAmount });
+      setExportDialog(false);
+      toast.success(`Exported ${allOrders.length} sales orders.`);
+    } catch (error) { toast.error(error.message); }
+    finally { setExporting(false); }
+  }
+
   return <div className="crm-content-inner sales-orders-page">
     <div className="section-heading"><div><h1>Sales Orders</h1><p>Orders are added automatically when a lead reaches Done or a quotation is accepted, or created directly here.</p></div>{canCreate && <button className="primary-action" type="button" onClick={openCreate}><Plus size={17} />Add sales order</button>}</div>
-    <div className="sales-orders-toolbar"><label className="user-search sales-orders-search"><Search size={16} /><input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Search order, company, or product" />{loading && <LoaderCircle className="module-search-spinner" size={15} aria-label="Searching" />}</label><Select className="antd-crm-select sales-orders-status-filter" aria-label="Filter sales orders by status" value={status} onChange={setStatus} options={['All', ...orderStatuses].map((item) => ({ value: item, label: item === 'All' ? 'All statuses' : item }))} optionRender={(option) => <span className={`sales-orders-filter-option status-${String(option.data.value).toLowerCase()}`}><i />{option.data.label}</span>} labelRender={(option) => <span className={`sales-orders-filter-label status-${String(option.value).toLowerCase()}`}><i />{option.label}</span>} /></div>
-    <div className="sales-orders-table-wrap"><table className="sales-orders-table"><thead><tr><th scope="col">S.No.</th><th>Order</th><th>Date</th><th>Customer</th><th>Lead</th><th>Products</th>{showAmount && <th>Amount</th>}<th>Status</th>{(canEdit || canDelete) && <th className="actions-heading">Actions</th>}</tr></thead><tbody>{orders.length ? orders.map((order, index) => { const leadOnly = Boolean(order.leadId) && order.source !== 'quotation-accepted'; const productCodes = (order.items || []).map((item) => item.productCode || item.productName).filter(Boolean); return <tr key={order._id} data-record-id={order._id}><td>{index + 1}</td><td><strong className="sales-order-number">{order.orderNumber}</strong><small>{order.source === 'lead-stage' ? 'Created when lead was Done' : order.source === 'lead-action' ? 'Created from lead' : order.source === 'quotation-accepted' ? 'Created from accepted quotation' : 'Direct order'}</small></td><td>{formatDisplayDate(order.orderDate || order.createdAt)}</td><td><strong className="sales-order-company">{order.company}</strong><small>{order.contactName || order.email || order.phone || 'No contact details'}</small></td><td>{order.leadId ? order.leadName || 'Linked lead' : <span className="sales-order-direct">Direct</span>}</td><td>{leadOnly ? '—' : productCodes.length > 1 ? <Tooltip title={productCodes.slice(1).join(', ')}><span className="sales-order-products">{productCodes[0]}…</span></Tooltip> : productCodes[0] || '—'}</td>{showAmount && <td><strong>{leadOnly ? '—' : currency.format(Number(order.amount || 0))}</strong></td>}<td><div onClick={(event) => event.stopPropagation()}><LeadDropdown value={order.status} options={orderStatuses} onChange={(nextStatus) => updateStatus(order, nextStatus)} disabled={!canEdit || Boolean(pendingStatuses[order._id])} loading={Boolean(pendingStatuses[order._id])} ariaLabel={`Status for ${order.orderNumber}`} /></div></td>{(canEdit || canDelete) && <td><div className="table-actions">{canEdit && !leadOnly && <button className="icon-action edit" type="button" title="Edit sales order" aria-label={`Edit sales order ${order.orderNumber}`} onClick={() => openEdit(order)}><Edit3 size={15} /></button>}{canDelete && <button className="icon-action delete" type="button" title="Delete sales order" aria-label={`Delete sales order ${order.orderNumber}`} onClick={() => setDeleteDialog(order)}><Trash2 size={15} /></button>}</div></td>}</tr>; }) : <tr><td className="sales-orders-empty" colSpan={7 + Number(showAmount) + Number(canEdit || canDelete)}>{loading ? 'Loading sales orders…' : <><ClipboardList size={22} /><span>No sales orders found.</span>{canCreate && <button type="button" onClick={openCreate}>Create a direct sales order</button>}</>}</td></tr>}</tbody></table></div>
+    <div className="sales-orders-toolbar"><label className="user-search sales-orders-search"><Search size={16} /><input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Search order, company, or product" />{loading && <LoaderCircle className="module-search-spinner" size={15} aria-label="Searching" />}</label><Select className="antd-crm-select sales-orders-status-filter" aria-label="Filter sales orders by status" value={status} onChange={setStatus} options={['All', ...orderStatuses].map((item) => ({ value: item, label: item === 'All' ? 'All statuses' : item }))} optionRender={(option) => <span className={`sales-orders-filter-option status-${String(option.data.value).toLowerCase()}`}><i />{option.data.label}</span>} labelRender={(option) => <span className={`sales-orders-filter-label status-${String(option.value).toLowerCase()}`}><i />{option.label}</span>} /><button className="secondary-action sales-orders-bulk-export" type="button" onClick={() => setExportDialog(true)}><Download size={16} />Bulk export</button></div>
+    <div className="sales-orders-table-wrap"><table className="sales-orders-table"><thead><tr><th scope="col">S.No.</th><th>Order</th><th>Date</th><th>Customer</th><th>Lead</th><th>Products</th>{showAmount && <th>Amount</th>}<th>Status</th><th className="actions-heading">Actions</th></tr></thead><tbody>{orders.length ? orders.map((order, index) => { const leadOnly = Boolean(order.leadId) && order.source !== 'quotation-accepted'; const productCodes = (order.items || []).map((item) => item.productCode || item.productName).filter(Boolean); return <tr key={order._id} data-record-id={order._id}><td>{index + 1}</td><td><strong className="sales-order-number">{order.orderNumber}</strong><small>{order.source === 'lead-stage' ? 'Created when lead was Done' : order.source === 'lead-action' ? 'Created from lead' : order.source === 'quotation-accepted' ? 'Created from accepted quotation' : 'Direct order'}</small></td><td>{formatDisplayDate(order.orderDate || order.createdAt)}</td><td><strong className="sales-order-company">{order.company}</strong><small>{order.contactName || order.email || order.phone || 'No contact details'}</small></td><td>{order.leadId ? order.leadName || 'Linked lead' : <span className="sales-order-direct">Direct</span>}</td><td>{leadOnly ? '—' : productCodes.length > 1 ? <Tooltip title={productCodes.slice(1).join(', ')}><span className="sales-order-products">{productCodes[0]}…</span></Tooltip> : productCodes[0] || '—'}</td>{showAmount && <td><strong>{leadOnly ? '—' : currency.format(Number(order.amount || 0))}</strong></td>}<td><div onClick={(event) => event.stopPropagation()}><LeadDropdown value={order.status} options={orderStatuses} onChange={(nextStatus) => updateStatus(order, nextStatus)} disabled={!canEdit || Boolean(pendingStatuses[order._id])} loading={Boolean(pendingStatuses[order._id])} ariaLabel={`Status for ${order.orderNumber}`} /></div></td><td><div className="table-actions"><button className="icon-action download" type="button" title="Export sales order Excel" aria-label={`Export sales order ${order.orderNumber}`} onClick={() => downloadSalesOrderExcel(order, showAmount).catch((error) => toast.error(error.message))}><Download size={15} /></button>{canEdit && !leadOnly && <button className="icon-action edit" type="button" title="Edit sales order" aria-label={`Edit sales order ${order.orderNumber}`} onClick={() => openEdit(order)}><Edit3 size={15} /></button>}{canDelete && <button className="icon-action delete" type="button" title="Delete sales order" aria-label={`Delete sales order ${order.orderNumber}`} onClick={() => setDeleteDialog(order)}><Trash2 size={15} /></button>}</div></td></tr>; }) : <tr><td className="sales-orders-empty" colSpan={8 + Number(showAmount)}>{loading ? 'Loading sales orders…' : <><ClipboardList size={22} /><span>No sales orders found.</span>{canCreate && <button type="button" onClick={openCreate}>Create a direct sales order</button>}</>}</td></tr>}</tbody></table></div>
 
     {dialog && <div className="modal-backdrop" role="presentation" onMouseDown={(event) => event.target === event.currentTarget && !saving && setDialog(null)}><form className="user-modal sales-order-modal" onSubmit={submitOrder}><div className="modal-heading"><div><span className="dashboard-kicker">Sales order</span><h2>{dialog.mode === 'create' ? 'Add direct sales order' : `Edit ${dialog.order.orderNumber}`}</h2><p>Select a company and person. Direct orders keep their own products and rates.</p></div><button className="modal-close" type="button" aria-label="Close sales order form" disabled={saving} onClick={() => setDialog(null)}><X size={18} /></button></div><div className="modal-fields sales-order-fields">
       <label className="full-field">Company *<Select className="antd-crm-select sales-order-company-select" showSearch optionFilterProp="label" value={form.customerLeadId || savedCompanyOption?.value || undefined} placeholder={loadingCompanies ? 'Loading companies...' : 'Select a company'} loading={loadingCompanies} disabled={dialog.mode === 'edit' && dialog.order.source !== 'manual'} options={companyOptions} popupRender={(menu) => <>{menu}{can(user, 'leads.create') && <button className="dropdown-management-action quotation-add-company" type="button" onMouseDown={(event) => event.preventDefault()} onClick={() => navigate('/leads?create=1')}><Plus size={14} /> Add company</button>}</>} onChange={selectCompany} /></label>
@@ -202,6 +250,7 @@ function SalesOrdersWorkspace({ token }) {
       <label className="full-field">Notes<textarea maxLength={3000} value={form.notes} onChange={(event) => setForm({ ...form, notes: event.target.value })} placeholder="Optional notes for this order" /></label>
     </div><div className="modal-footer"><button className="secondary-action" type="button" disabled={saving} onClick={() => setDialog(null)}>Cancel</button><LoadingButton loading={saving} loadingText="Saving order…">{dialog.mode === 'create' ? 'Create sales order' : 'Save changes'}</LoadingButton></div></form></div>}
 
+    {exportDialog && <div className="modal-backdrop" role="presentation" onMouseDown={(event) => event.target === event.currentTarget && !exporting && setExportDialog(false)}><form className="user-modal sales-orders-export-modal" onSubmit={exportBulk}><div className="modal-heading"><div><span className="dashboard-kicker">Sales orders</span><h2>Bulk export</h2><p>Download every sales order in the selected order date range as an Excel file.</p></div><button className="modal-close" type="button" aria-label="Close bulk export" disabled={exporting} onClick={() => setExportDialog(false)}><X size={18} /></button></div><div className="sales-orders-export-fields"><label>Date range<Select className="antd-crm-select" value={exportPeriod} onChange={setExportPeriod} options={exportPeriods} aria-label="Choose export date range" /></label>{exportPeriod === 'custom' && <div className="sales-orders-custom-dates"><label>From<input type="date" required value={customFrom} max={customTo || undefined} onChange={(event) => setCustomFrom(event.target.value)} /></label><label>To<input type="date" required value={customTo} min={customFrom || undefined} onChange={(event) => setCustomTo(event.target.value)} /></label></div>}</div><div className="modal-footer"><button className="secondary-action" type="button" disabled={exporting} onClick={() => setExportDialog(false)}>Cancel</button><LoadingButton loading={exporting} loadingText="Exporting…"><Download size={16} />Export Excel</LoadingButton></div></form></div>}
     {deleteDialog && <div className="modal-backdrop" role="presentation" onMouseDown={(event) => event.target === event.currentTarget && setDeleteDialog(null)}><div className="confirm-modal"><div className="confirm-icon"><Trash2 size={20} /></div><h2>Delete this sales order?</h2><p>This will permanently remove <strong>{deleteDialog.orderNumber}</strong> for {deleteDialog.company}.</p><div className="modal-footer"><button className="secondary-action" type="button" onClick={() => setDeleteDialog(null)}>Cancel</button><button className="danger-action" type="button" onClick={confirmDelete}>Delete sales order</button></div></div></div>}
   </div>;
 }

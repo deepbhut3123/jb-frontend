@@ -1,4 +1,4 @@
-import { Archive, Atom, Award, Badge, Banknote, Battery, Bike, BookOpen, Boxes, BriefcaseBusiness, Building2, Car, ChefHat, ChevronDown, Coffee, Cpu, Crown, Dumbbell, Edit3, Factory, Flower2, Folder, FolderTree, Gamepad2, Gem, Globe2, Hammer, HeartPulse, House, Laptop, Leaf, Layers3, Lightbulb, MapPin, Megaphone, Monitor, Package, Palette, PawPrint, Pill, Plane, Plus, Rocket, Search, Shirt, ShoppingBag, Smartphone, Sofa, Tag, Trash2, Wrench, X } from 'lucide-react';
+import { Archive, Atom, Award, Badge, Banknote, Battery, Bike, BookOpen, Boxes, BriefcaseBusiness, Building2, Car, ChefHat, ChevronDown, Coffee, Cpu, Crown, Dumbbell, Edit3, Factory, Flower2, Folder, FolderTree, Gamepad2, Gem, Globe2, Hammer, HeartPulse, House, Laptop, Leaf, Layers3, Lightbulb, MapPin, Megaphone, Monitor, Package, Palette, PawPrint, Pill, Plane, Plus, Rocket, Search, Shirt, ShoppingBag, Smartphone, Sofa, Tag, Trash2, Upload, Wrench, X } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { toast } from 'react-toastify';
 import { api, getSession } from '../services/api.js';
@@ -21,6 +21,7 @@ function CategoryMasterPanel({ categories, setCategories, token }) {
   const [subSubCategoryDialog, setSubSubCategoryDialog] = useState(null);
   const [subSubCategoryNames, setSubSubCategoryNames] = useState(['']);
   const [saving, setSaving] = useState(false);
+  const [syncing, setSyncing] = useState(false);
   const savingRef = useRef(false);
   const [collapsedCategories, setCollapsedCategories] = useState(new Set(categories.map((category) => category._id)));
   useEffect(() => {
@@ -41,6 +42,15 @@ function CategoryMasterPanel({ categories, setCategories, token }) {
   function openSubCategoryDialog(category) { setSubCategoryNames(['']); setSubCategoryDialog(category); }
   function openSubSubCategoryDialog(category, subCategory) { setSubSubCategoryNames(['']); setSubSubCategoryDialog({ category, subCategory }); }
   function updateCategoryState(updated) { setCategories((current) => current.map((category) => category._id === updated._id ? updated : category)); }
+  async function syncExistingProducts() {
+    setSyncing(true);
+    try {
+      const result = await api.syncCategoriesFromProducts(token);
+      setCategories(result.categories || []);
+      const counts = result.created;
+      toast.success(`${counts.categories} categories, ${counts.subCategories} sub categories, and ${counts.subSubCategories} sub-sub categories added from products.`);
+    } catch (error) { toast.error(error.message); } finally { setSyncing(false); }
+  }
   function toggleCategory(categoryId) { setCollapsedCategories((current) => { const next = new Set(current); if (next.has(categoryId)) next.delete(categoryId); else next.add(categoryId); return next; }); }
   async function saveCategory(event) {
     event.preventDefault();
@@ -128,7 +138,7 @@ function CategoryMasterPanel({ categories, setCategories, token }) {
   }
 
   return <div className="crm-content-inner category-master-page">
-    <div className="section-heading"><div><h1>Categories</h1><p>Organise products with category, sub-category, and sub-sub-category groups.</p></div><div className="category-heading-actions"><label className="user-search category-search"><Search size={16} /><input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Search all category levels" /></label>{canCreate && <button className="primary-action" type="button" onClick={() => openCategory('create')}><Plus size={17} />Add category</button>}</div></div>
+    <div className="section-heading"><div><h1>Categories</h1><p>Organise products with category, sub-category, and sub-sub-category groups.</p></div><div className="category-heading-actions"><label className="user-search category-search"><Search size={16} /><input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Search all category levels" /></label>{canCreate && <button className="secondary-action" type="button" disabled={syncing} onClick={syncExistingProducts}><Upload size={16} />{syncing ? 'Syncing…' : 'Sync from products'}</button>}{canCreate && <button className="primary-action" type="button" onClick={() => openCategory('create')}><Plus size={17} />Add category</button>}</div></div>
     <div className="category-summary"><div><strong>{categories.length}</strong><span>Parent categories</span></div><div><strong>{subCategoryCount}</strong><span>Sub categories</span></div><div><strong>{subSubCategoryCount}</strong><span>Sub-sub categories</span></div></div>
     <div className="category-master-list">{visibleCategories.length ? visibleCategories.map((category) => {
       const isCollapsed = collapsedCategories.has(category._id);

@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { AutoComplete, Dropdown, Select, Tooltip } from "antd";
 import dayjs from "dayjs";
 import { toast } from "react-toastify";
-import { ClipboardPlus, Copy, CopyPlus, Download, Edit3, LoaderCircle, Mail, MoreHorizontal, Phone, Plus, Search, StickyNote, Trash2, X } from "lucide-react";
+import { ClipboardPlus, Copy, CopyPlus, Download, Edit3, Eye, LoaderCircle, Mail, MessageCircle, MoreHorizontal, Phone, Plus, Search, Send, StickyNote, Trash2, X } from "lucide-react";
 import { api, getSession } from "../../../services/api.js";
 import { can, isAdministrator } from "../../../utils/permissions.js";
 import { AntDatePicker, LeadDropdown, PhoneLink } from "../CrmControls.jsx";
@@ -99,6 +99,9 @@ function QuotationsPanel({ quotations, setQuotations, leads, token, products }) 
   const canViewAll = can(permissionUser, 'quotations.viewAll');
   const showMargin = isAdministrator(permissionUser);
   const [dialog, setDialog] = useState(null);
+  const [preview, setPreview] = useState(null);
+  const previewUrl = useRef(null);
+  const previewRequest = useRef(0);
   const [filter, setFilter] = useState("All");
   const [dateRange, setDateRange] = useState("all");
   const [page, setPage] = useState(1);
@@ -107,7 +110,9 @@ function QuotationsPanel({ quotations, setQuotations, leads, token, products }) 
   const [debouncedSearch, setDebouncedSearch] = useState(search);
   const [searching, setSearching] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [sendingEmail, setSendingEmail] = useState(false);
   const savingRef = useRef(false);
+  const emailSubmitRef = useRef(null);
   const searchRequestId = useRef(0);
   const tableWrapRef = useRef(null);
   const [pendingStatuses, setPendingStatuses] = useState({});
@@ -145,6 +150,11 @@ function QuotationsPanel({ quotations, setQuotations, leads, token, products }) 
   const visibleQuotationGroups = useMemo(() => {
     return quotationGroups.filter((group) => filter === "All" || (filter === "Revised" ? group.revisions.length > 1 : group.latest.status === filter));
   }, [filter, quotationGroups]);
+
+  useEffect(() => () => {
+    previewRequest.current += 1;
+    if (previewUrl.current) URL.revokeObjectURL(previewUrl.current);
+  }, []);
 
   useEffect(() => {
     const timer = window.setTimeout(() => setDebouncedSearch(search.trim()), 300);
@@ -227,6 +237,7 @@ function QuotationsPanel({ quotations, setQuotations, leads, token, products }) 
 
   function quotationActionItems(quotation) {
     return [
+      { key: "preview", icon: <Eye size={15} />, label: "Preview quotation" },
       canCreate && { key: "copy", icon: <Copy size={15} />, label: "Duplicate quotation" },
       canCreate && { key: "revise", icon: <CopyPlus size={15} />, label: "Create revision", disabled: !quotation.leadId },
       canEdit && { key: "edit", icon: <Edit3 size={15} />, label: "Edit quotation" },
@@ -235,7 +246,8 @@ function QuotationsPanel({ quotations, setQuotations, leads, token, products }) 
   }
 
   function handleQuotationAction(action, quotation) {
-    if (action === "copy") openCopy(quotation);
+    if (action === "preview") openPreview(quotation);
+    else if (action === "copy") openCopy(quotation);
     else if (action === "revise") openRevision(quotation);
     else if (action === "edit") openEdit(quotation);
     else if (action === "salesOrder") createSalesOrderForQuotation(quotation);
@@ -276,21 +288,40 @@ function QuotationsPanel({ quotations, setQuotations, leads, token, products }) 
 
   async function submitQuotation(event) {
     event.preventDefault();
+    const sendEmail = event.nativeEvent.submitter?.dataset.sendEmail === "true";
+    if (sendEmail && !form.email.trim()) return toast.error("Add a recipient email address before sending.");
     if (form.phone && !/^\d{10}$/.test(form.phone)) return toast.error("Enter a valid 10-digit mobile number.");
     const invalidCustomItem = form.items.find((item) => !item.productId && (!item.productName.trim() || item.unitPrice === "" || !Number.isFinite(Number(item.unitPrice)) || Number(item.unitPrice) < 0));
     if (invalidCustomItem) return toast.error("Enter a product name and valid rate for each custom quotation product.");
     if (savingRef.current) return;
     savingRef.current = true;
     setSaving(true);
+    setSendingEmail(sendEmail);
+    let savedQuotation = false;
     try {
       const payload = { ...form, phone: form.phone ? `+91${form.phone}` : "", generalDiscountPercent: effectiveGeneralDiscountPercent, generalDiscountAmount: generalDiscount, items: form.items.map((item) => ({ productId: item.productId, productName: item.productName, description: item.description, quantity: item.quantity, unitPrice: item.unitPrice, taxRate: item.taxRate, discountPercent: itemEffectiveDiscountPercent(item), discountAmount: itemDiscount(item), discountMode: item.discountMode })) };
       const result = dialog.mode === "edit" ? await api.updateQuotation(token, dialog.quotation._id, payload) : await api.createQuotation(token, payload);
       commitQuotations((current) => dialog.mode === "edit" ? current.map((item) => item._id === result.quotation._id ? result.quotation : item) : [result.quotation, ...current]);
+      savedQuotation = true;
+      if (sendEmail) {
+        setDialog({ mode: "edit", quotation: result.quotation });
+        const lead = leads.find((item) => String(item._id) === String(result.quotation.leadId)) || result.quotation.leadAddress;
+        const [{ createQuotationPdf }, { settings: bankDetails }] = await Promise.all([
+          import("../../../utils/quotationPdf.js"),
+          api.bankSettings(token),
+        ]);
+        const pdf = await createQuotationPdf({ quotation: result.quotation, lead, products, bankDetails });
+        const sent = await api.sendQuotationEmail(token, result.quotation._id, pdf.output("blob"));
+        commitQuotations((current) => current.map((item) => item._id === sent.quotation._id ? sent.quotation : item));
+        setDialog(null);
+        toast.success(sent.message);
+        return;
+      }
       const message = dialog.mode === "revise" ? "Revised quotation created." : dialog.mode === "copy" ? "Quotation duplicated successfully." : dialog.mode === "create" ? "Quotation added successfully." : "Quotation updated successfully.";
       setDialog(null);
       toast.success(message);
-    } catch (error) { toast.error(error.message); }
-    finally { savingRef.current = false; setSaving(false); }
+    } catch (error) { toast.error(sendEmail && savedQuotation ? `Quotation saved, but email could not be sent: ${error.message}` : error.message); }
+    finally { savingRef.current = false; setSaving(false); setSendingEmail(false); }
   }
 
   async function deleteQuotation() {
@@ -330,6 +361,61 @@ function QuotationsPanel({ quotations, setQuotations, leads, token, products }) 
     } finally {
       setPendingDownloads((current) => { const next = { ...current }; delete next[quotation._id]; return next; });
     }
+  }
+
+  function closePreview() {
+    previewRequest.current += 1;
+    if (previewUrl.current) URL.revokeObjectURL(previewUrl.current);
+    previewUrl.current = null;
+    setPreview(null);
+  }
+
+  async function openPreview(quotation) {
+    const requestId = ++previewRequest.current;
+    if (previewUrl.current) URL.revokeObjectURL(previewUrl.current);
+    previewUrl.current = null;
+    setPreview({ loading: true, title: quotation.company || "Quotation" });
+    try {
+      const lead = leads.find((item) => String(item._id) === String(quotation.leadId)) || quotation.leadAddress;
+      const [{ createQuotationPdf }, { settings: bankDetails }] = await Promise.all([
+        import("../../../utils/quotationPdf.js"),
+        api.bankSettings(token),
+      ]);
+      const doc = await createQuotationPdf({ quotation, lead, products, bankDetails });
+      if (requestId !== previewRequest.current) return;
+      const url = URL.createObjectURL(doc.output("blob"));
+      previewUrl.current = url;
+      setPreview({ url, title: quotation.company || "Quotation" });
+    } catch (error) {
+      if (requestId === previewRequest.current) setPreview({ error: error.message || "Could not create the quotation preview.", title: quotation.company || "Quotation" });
+    }
+  }
+
+  function previewForm() {
+    const items = form.items.filter((item) => item.productName.trim() && Number(item.quantity) > 0).map((item) => {
+      const product = productById.get(String(item.productId));
+      const lineSubtotal = Number((itemSubtotal(item)).toFixed(2));
+      const discountAmount = Number(itemDiscount(item).toFixed(2));
+      return {
+        ...item,
+        productCode: product?.partCode || product?.code || "",
+        unitPrice: itemUnitPrice(item),
+        taxRate: Number(product?.taxRate ?? item.taxRate ?? 0),
+        lineSubtotal,
+        discountAmount,
+        lineTotal: Number((lineSubtotal - discountAmount).toFixed(2)),
+      };
+    });
+    openPreview({
+      ...(dialog.mode === "edit" ? dialog.quotation : {}),
+      ...form,
+      preview: dialog.mode !== "edit",
+      phone: form.phone ? `+91${form.phone}` : "",
+      items,
+      generalDiscountAmount: Number(generalDiscount.toFixed(2)),
+      freightPacking: Number(freightPacking.toFixed(2)),
+      amount: Number(quotationTotal.toFixed(2)),
+    });
   }
 
   function updateItem(index, changes) {
@@ -460,7 +546,7 @@ function QuotationsPanel({ quotations, setQuotations, leads, token, products }) 
                 {showMargin && <><td className="quotation-amount-cell"><strong>Rs. {quotationConvertedAmount(quotation, productById).toLocaleString("en-IN", { maximumFractionDigits: 0 })}</strong></td><td className="quotation-margin-cell">{quotation.items?.length ? <Tooltip placement="top" overlayClassName="quotation-list-tooltip" title={<QuotationListTooltip heading="Product margins" rows={quotation.items.map((item) => `${quotationItemValue(item, productById)}: ${Number(productById.get(String(item.productId))?.marginPercent || 0).toLocaleString("en-IN")}%`)} />}><small>{quotationMarginsText(quotation, productById)}</small></Tooltip> : <span>—</span>}</td></>}<td className="quotation-amount-cell"><strong>Rs. {Number(quotation.amount || 0).toLocaleString("en-IN", { maximumFractionDigits: 0 })}</strong>{Number(quotation.generalDiscountPercent) > 0 && <small>{formatPercent(quotation.generalDiscountPercent)}% general discount</small>}</td>
                 <td className="quotation-status-column"><div className="quotation-table-status" onClick={(event) => event.stopPropagation()}><LeadDropdown value={pendingStatuses[quotation._id] || quotation.status} options={quotationStatuses} onChange={(status) => updateStatus(quotation, status)} disabled={!canEdit || Boolean(pendingStatuses[quotation._id])} loading={Boolean(pendingStatuses[quotation._id])} ariaLabel={`Status for ${quotation.company || "quotation"}`} /></div></td>
                 <td><div className="quotation-contact"><span className={!quotation.email ? "is-empty" : ""}><Mail size={14} />{quotation.email || "No email"}</span><span className={!quotation.phone ? "is-empty" : ""}><Phone size={14} /><PhoneLink phone={quotation.phone} /></span></div></td><td>{quotation.createdByName || "You"}</td>
-                <td><div className="table-actions" onClick={(event) => event.stopPropagation()}>{(canEdit || quotation.notes) && <button className="icon-action quotation-notes" type="button" title={quotation.notes ? "View or edit internal notes" : "Add internal notes"} aria-label={`Manage internal notes for ${quotation.company || "quotation"}`} onClick={() => setDialog({ mode: "notes", quotation, notes: quotation.notes || "" })}><StickyNote size={16} /></button>}<button className="icon-action download" type="button" title="Download quotation PDF" aria-label={`Download quotation for ${quotation.company || "company"}`} disabled={Boolean(pendingDownloads[quotation._id])} onClick={() => downloadPdf(quotation)}><Download size={16} /></button>{canDelete && <button className="icon-action delete" type="button" title="Delete latest quotation" onClick={() => setDialog({ mode: "delete", quotation })}><Trash2 size={16} /></button>}{(canCreate || canEdit) && <Dropdown placement="bottomRight" trigger={["click"]} overlayClassName="quotation-action-dropdown" menu={{ items: quotationActionItems(quotation), onClick: ({ key, domEvent }) => { domEvent.stopPropagation(); handleQuotationAction(key, quotation); } }}><button className="icon-action quotation-menu" type="button" title="Duplicate, revise, or edit quotation" aria-label={`Open actions for ${quotation.company || "quotation"}`} aria-haspopup="menu"><MoreHorizontal size={18} /></button></Dropdown>}</div></td>
+                <td><div className="table-actions" onClick={(event) => event.stopPropagation()}>{(canEdit || quotation.notes) && <button className="icon-action quotation-notes" type="button" title={quotation.notes ? "View or edit internal notes" : "Add internal notes"} aria-label={`Manage internal notes for ${quotation.company || "quotation"}`} onClick={() => setDialog({ mode: "notes", quotation, notes: quotation.notes || "" })}><StickyNote size={16} /></button>}<button className="icon-action download" type="button" title="Download quotation PDF" aria-label={`Download quotation for ${quotation.company || "company"}`} disabled={Boolean(pendingDownloads[quotation._id])} onClick={() => downloadPdf(quotation)}><Download size={16} /></button>{canDelete && <button className="icon-action delete" type="button" title="Delete latest quotation" onClick={() => setDialog({ mode: "delete", quotation })}><Trash2 size={16} /></button>}<Dropdown placement="bottomRight" trigger={["click"]} overlayClassName="quotation-action-dropdown" menu={{ items: quotationActionItems(quotation), onClick: ({ key, domEvent }) => { domEvent.stopPropagation(); handleQuotationAction(key, quotation); } }}><button className="icon-action quotation-menu" type="button" title="Preview or manage quotation" aria-label={`Open actions for ${quotation.company || "quotation"}`} aria-haspopup="menu"><MoreHorizontal size={18} /></button></Dropdown></div></td>
               </tr>
             ); }) : <tr><td className="empty-table" colSpan={showMargin ? 10 : 8}>No quotations found for this filter.</td></tr>}
           </tbody>
@@ -505,7 +591,26 @@ function QuotationsPanel({ quotations, setQuotations, leads, token, products }) 
               <div className="full-field quotation-items">
                 <div className="quotation-items-heading"><strong>Products</strong><small>Select from Product Master or type a quotation-only product name.</small></div>
                 <div className="quotation-item-labels" aria-hidden="true"><span>Product</span><span>Description</span><span>MRP</span><span>Qty / Unit</span><span>GST %</span><span>Discount %</span><span>Rate</span><span>Amount</span><span /></div>
-                {form.items.map((item, index) => { const subtotal = itemSubtotal(item); const discount = itemDiscount(item); const amount = Math.max(subtotal - discount, 0); const product = products.find((entry) => String(entry._id) === String(item.productId)); const mrp = itemUnitPrice(item); const effectiveRate = Number(item.quantity || 0) > 0 ? amount / Number(item.quantity) : mrp; const rateValue = item.rateInput ?? effectiveRate.toFixed(2); return <div className="quotation-item-row" key={`${index}-${item.productId}`}><AutoComplete className="antd-crm-select quotation-product-select" value={item.productName || ""} placeholder="Select or type product" options={productOptions} filterOption={(input, option) => option.searchText.toLowerCase().includes(input.toLowerCase())} optionRender={(option) => <div className="quotation-product-option" title={option.data.description}><strong>{option.data.label}</strong><small>MRP: Rs. {option.data.price.toLocaleString("en-IN", { minimumFractionDigits: 2 })}</small></div>} onChange={(productName) => changeProduct(index, productName)} /><textarea maxLength={1000} rows={2} value={item.description || ""} onChange={(event) => updateItem(index, { description: event.target.value })} placeholder="Product description (editable)" />{item.productId ? <span className="quotation-rate-display">{formatCurrency(mrp)}</span> : <input className="quotation-custom-rate" aria-label={`MRP for custom product ${index + 1}`} required min="0" step="0.01" type="number" value={item.unitPrice} onChange={(event) => updateItem(index, { unitPrice: event.target.value, rateInput: undefined })} placeholder="MRP" />}<div className="quotation-quantity-field"><input required min="0.01" step="0.01" type="number" value={item.quantity} onChange={(event) => updateItem(index, { quantity: event.target.value })} placeholder="Qty" aria-label={`Quantity for product ${index + 1}`} /><span>{quotationItemUnit(product?.partCode || product?.code || item.productName)}</span></div><input required min="0" max="100" step="any" type="number" value={item.productId ? product?.taxRate ?? 0 : item.taxRate} disabled={Boolean(item.productId)} onChange={(event) => updateItem(index, { taxRate: event.target.value })} placeholder="GST" /><input aria-label={`Discount percentage for item ${index + 1}`} inputMode="decimal" type="text" value={item.discountMode === "amount" ? itemEffectiveDiscountPercent(item) : item.discountPercent} onFocus={(event) => event.target.select()} onChange={(event) => updateItemDiscountPercent(index, event.target.value)} placeholder="0%" /><input aria-label={`Rate after discount for item ${index + 1}`} inputMode="decimal" type="text" value={rateValue} onFocus={(event) => event.target.select()} onBlur={() => updateItem(index, { rateInput: undefined })} onChange={(event) => updateItemRate(index, event.target.value)} placeholder="Rate" /><span className="quotation-line-total">{formatCurrency(amount)}</span>{form.items.length > 1 ? <button className="icon-action delete" type="button" title="Remove product" onClick={() => setForm({ ...form, items: form.items.filter((_, itemIndex) => itemIndex !== index) })}><Trash2 size={15} /></button> : <span />}</div>; })}
+                {form.items.map((item, index) => {
+                  const subtotal = itemSubtotal(item);
+                  const discount = itemDiscount(item);
+                  const amount = Math.max(subtotal - discount, 0);
+                  const product = products.find((entry) => String(entry._id) === String(item.productId));
+                  const mrp = itemUnitPrice(item);
+                  const effectiveRate = Number(item.quantity || 0) > 0 ? amount / Number(item.quantity) : mrp;
+                  const rateValue = item.rateInput ?? effectiveRate.toFixed(2);
+                  return <div className="quotation-item-row" key={`${index}-${item.productId}`}>
+                    <label className="quotation-item-field"><span className="quotation-item-field-label">Product</span><AutoComplete className="antd-crm-select quotation-product-select" value={item.productName || ""} placeholder="Select or type product" options={productOptions} filterOption={(input, option) => option.searchText.toLowerCase().includes(input.toLowerCase())} optionRender={(option) => <div className="quotation-product-option" title={option.data.description}><strong>{option.data.label}</strong><small>MRP: Rs. {option.data.price.toLocaleString("en-IN", { minimumFractionDigits: 2 })}</small></div>} onChange={(productName) => changeProduct(index, productName)} /></label>
+                    <label className="quotation-item-field"><span className="quotation-item-field-label">Description</span><textarea maxLength={1000} rows={2} value={item.description || ""} onChange={(event) => updateItem(index, { description: event.target.value })} placeholder="Product description (editable)" /></label>
+                    <label className="quotation-item-field"><span className="quotation-item-field-label">MRP</span>{item.productId ? <span className="quotation-rate-display">{formatCurrency(mrp)}</span> : <input className="quotation-custom-rate" aria-label={`MRP for custom product ${index + 1}`} required min="0" step="0.01" type="number" value={item.unitPrice} onChange={(event) => updateItem(index, { unitPrice: event.target.value, rateInput: undefined })} placeholder="MRP" />}</label>
+                    <label className="quotation-item-field"><span className="quotation-item-field-label">Qty / Unit</span><div className="quotation-quantity-field"><input required min="0.01" step="0.01" type="number" value={item.quantity} onChange={(event) => updateItem(index, { quantity: event.target.value })} placeholder="Qty" aria-label={`Quantity for product ${index + 1}`} /><span>{quotationItemUnit(product?.partCode || product?.code || item.productName)}</span></div></label>
+                    <label className="quotation-item-field"><span className="quotation-item-field-label">GST %</span><input required min="0" max="100" step="any" type="number" value={item.productId ? product?.taxRate ?? 0 : item.taxRate} disabled={Boolean(item.productId)} onChange={(event) => updateItem(index, { taxRate: event.target.value })} placeholder="GST" /></label>
+                    <label className="quotation-item-field"><span className="quotation-item-field-label">Discount %</span><input aria-label={`Discount percentage for item ${index + 1}`} inputMode="decimal" type="text" value={item.discountMode === "amount" ? itemEffectiveDiscountPercent(item) : item.discountPercent} onFocus={(event) => event.target.select()} onChange={(event) => updateItemDiscountPercent(index, event.target.value)} placeholder="0%" /></label>
+                    <label className="quotation-item-field"><span className="quotation-item-field-label">Rate</span><input aria-label={`Rate after discount for item ${index + 1}`} inputMode="decimal" type="text" value={rateValue} onFocus={(event) => event.target.select()} onBlur={() => updateItem(index, { rateInput: undefined })} onChange={(event) => updateItemRate(index, event.target.value)} placeholder="Rate" /></label>
+                    <div className="quotation-item-field quotation-item-amount"><span className="quotation-item-field-label">Amount</span><span className="quotation-line-total">{formatCurrency(amount)}</span></div>
+                    {form.items.length > 1 ? <button className="icon-action delete" type="button" title="Remove product" onClick={() => setForm({ ...form, items: form.items.filter((_, itemIndex) => itemIndex !== index) })}><Trash2 size={15} /></button> : <span />}
+                  </div>;
+                })}
                 <div className="quotation-product-footer"><button className="secondary-action quotation-add-product" type="button" onClick={() => setForm({ ...form, items: [...form.items, { ...emptyItem }] })}><Plus size={14} />Add product</button><div className="quotation-price-suggestion-area">{Object.entries(priceSuggestions).flatMap(([itemIndex, suggestions]) => suggestions.map((suggestion) => <button key={`${itemIndex}-${suggestion.source}-${suggestion.unitPrice}`} type="button" onClick={() => applySuggestedPrice(Number(itemIndex), suggestion.unitPrice)}>Use Rs. {suggestion.unitPrice.toLocaleString("en-IN")} <small>{suggestion.source === "salesOrder" ? "Sales order" : "Quotation"}</small></button>))}</div></div>
                 <div className="quotation-totals"><span>Products total <strong>Rs. {productsAmount.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</strong></span><span>Freight / Packing <strong>+ Rs. {freightPacking.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</strong></span><span>General discount ({formatPercent(effectiveGeneralDiscountPercent)}%) <strong>- Rs. {generalDiscount.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</strong></span><span>Taxable total <strong>Rs. {quotationTotal.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</strong></span><span>GST tax <strong>+ Rs. {gstTax.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</strong></span><span className="quotation-total">Grand total <strong>Rs. {grandTotal.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</strong></span></div>
               </div>
@@ -514,10 +619,11 @@ function QuotationsPanel({ quotations, setQuotations, leads, token, products }) 
               <label>Status<LeadDropdown value={form.status} options={quotationStatuses} onChange={(status) => setForm({ ...form, status })} /></label>
               <label className="full-field">Quotation notes<textarea maxLength={3000} value={form.notes} onChange={(event) => setForm({ ...form, notes: event.target.value })} placeholder="These notes appear in a box above Terms & Conditions in the PDF." /></label>
             </div>
-            <div className="modal-footer"><button className="secondary-action" type="button" disabled={saving} onClick={() => setDialog(null)}>Cancel</button><LoadingButton loading={saving} loadingText={dialog.mode === "edit" ? "Saving changes…" : "Creating quotation…"} disabled={!form.leadId}>{dialog.mode === "create" ? "Create quotation" : dialog.mode === "copy" ? "Create duplicate quotation" : dialog.mode === "revise" ? "Create revised quote" : "Save changes"}</LoadingButton></div>
+            <div className="modal-footer quotation-form-footer"><div className="quotation-form-actions"><button className="secondary-action quotation-preview-button" type="button" disabled={saving} onClick={previewForm}><Eye size={16} />Preview</button><LoadingButton loading={saving && !sendingEmail} loadingText="Saving…" disabled={saving || !form.leadId}>Save</LoadingButton><Dropdown placement="topRight" trigger={["click"]} overlayClassName="quotation-action-dropdown" menu={{ items: [{ key: "email", icon: <Mail size={15} />, label: "Email" }, { key: "whatsapp", icon: <MessageCircle size={15} />, label: "WhatsApp", disabled: true }], onClick: ({ key }) => { if (key === "email") emailSubmitRef.current?.click(); } }}><button className="primary-action quotation-send-button" type="button" disabled={saving || !form.leadId}><Send size={16} />{sendingEmail ? "Sending…" : "Send"}</button></Dropdown><button ref={emailSubmitRef} type="submit" data-send-email="true" hidden aria-hidden="true" tabIndex={-1} /></div></div>
           </form>
         </div>
       )}
+      {preview && <div className="modal-backdrop quotation-preview-backdrop" role="presentation" onMouseDown={(event) => event.target === event.currentTarget && closePreview()}><div className="user-modal quotation-preview-modal" role="dialog" aria-modal="true" aria-label={`Quotation preview for ${preview.title}`}><button className="modal-close" type="button" aria-label="Close preview" onClick={closePreview}><X size={18} /></button><div className="quotation-preview-content">{preview.loading ? <div className="quotation-preview-state"><LoaderCircle className="quotation-search-spinner" size={22} />Preparing preview…</div> : preview.error ? <div className="quotation-preview-state" role="alert">{preview.error}</div> : <iframe title="Quotation PDF preview" src={`${preview.url}#toolbar=0&navpanes=0`} />}</div></div></div>}
     </div>
   );
 }

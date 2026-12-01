@@ -163,7 +163,7 @@ function CrmWorkspace({ section = 'dashboard' }) {
           : section === 'reports' ? <ReportsWorkspace token={session.token} />
           : section === 'users' ? <UsersPanel users={users} setUsers={setUsers} token={session.token} />
           : section === 'leads' ? <LeadsPanel leads={leads} setLeads={setLeads} isAdmin={isAdmin} users={users} token={session.token} currentUser={session.user} leadOptions={leadOptions} setLeadOptions={setLeadOptions} />
-            : section === 'products' ? <ProductMasterPanel products={products} setProducts={setProducts} categories={categories} token={session.token} />
+            : section === 'products' ? <ProductMasterPanel products={products} setProducts={setProducts} categories={categories} setCategories={setCategories} token={session.token} />
               : section === 'categories' ? <CategoryMasterPanel categories={categories} setCategories={setCategories} token={session.token} />
                 : section === 'quotations' ? <QuotationsPanel quotations={quotations} setQuotations={setQuotations} leads={leads} token={session.token} products={products} />
                     : section === 'salesOrders' ? <SalesOrdersWorkspace token={session.token} />

@@ -11,9 +11,9 @@ function csvValue(value) {
 }
 
 function formatExportDate(value) {
-  if (!value) return '—';
+  if (!value) return 'N/A';
   const date = new Date(value);
-  if (Number.isNaN(date.getTime())) return '—';
+  if (Number.isNaN(date.getTime())) return 'N/A';
   return [String(date.getDate()).padStart(2, '0'), String(date.getMonth() + 1).padStart(2, '0'), date.getFullYear()].join('/');
 }
 
@@ -59,11 +59,13 @@ function ExportLeadsButton({ section = 'leads' }) {
         if (firstCell.querySelector('.table-lead-checkbox')) {
           firstCell.querySelector('.table-lead-checkbox').checked = selectedLeadIdsRef.current.includes(leadId);
           const lead = leadCache.current.find((item) => item._id === leadId);
-          if (lead && !row.querySelector('.table-lead-date-cell')) {
+          if (!row.querySelector('.table-lead-date-cell')) {
             const dateCell = document.createElement('td');
             dateCell.className = 'table-lead-date-cell';
-            dateCell.textContent = formatExportDate(lead.nextFollowUp || lead.createdAt);
+            dateCell.textContent = formatExportDate(lead?.nextFollowUp || lead?.createdAt);
             row.insertBefore(dateCell, row.children[4] || null);
+          } else {
+            row.querySelector('.table-lead-date-cell').textContent = formatExportDate(lead?.nextFollowUp || lead?.createdAt);
           }
           return;
         }
@@ -83,10 +85,10 @@ function ExportLeadsButton({ section = 'leads' }) {
         cell.append(checkbox);
         row.prepend(cell);
         const lead = leadCache.current.find((item) => item._id === leadId);
-        if (lead && !row.querySelector('.table-lead-date-cell')) {
+        if (!row.querySelector('.table-lead-date-cell')) {
           const dateCell = document.createElement('td');
           dateCell.className = 'table-lead-date-cell';
-          dateCell.textContent = formatExportDate(lead.nextFollowUp || lead.createdAt);
+          dateCell.textContent = formatExportDate(lead?.nextFollowUp || lead?.createdAt);
           row.insertBefore(dateCell, row.children[4] || null);
         }
       });
@@ -106,8 +108,6 @@ function ExportLeadsButton({ section = 'leads' }) {
     attachCheckboxes();
     window.addEventListener('jb:lead-table-update-start', pauseEnhancements);
     window.addEventListener('jb:lead-table-update-end', resumeEnhancements);
-    const { token } = getSession();
-    api.leads(token).then((response) => { leadCache.current = response.leads || []; attachCheckboxes(); }).catch(() => {});
     const observer = new MutationObserver(attachCheckboxes);
     observer.observe(document.querySelector('.crm-content') || document.body, { childList: true, subtree: true });
     return () => {

@@ -47,6 +47,7 @@ function dateText(value) {
 }
 
 function quotationNumber(quotation) {
+  if (quotation.preview) return "Draft preview";
   const year = quotation.quotationYear || new Date(quotation.quotationDate || quotation.createdAt || Date.now()).getFullYear();
   const serial = quotation.serialNumber || 1;
   const initial = String(quotation.creatorInitial || quotation.createdByName || "J").trim().charAt(0).toUpperCase();
@@ -221,7 +222,7 @@ function addPageFooter(doc, contactIcons, quotation) {
   }
 }
 
-export async function downloadQuotationPdf({ quotation, lead, products = [], bankDetails }) {
+export async function createQuotationPdf({ quotation, lead, products = [], bankDetails }) {
   if (!bankDetails) throw new Error('Bank details could not be loaded. Please try again.');
   const doc = new jsPDF({ orientation: "portrait", unit: "mm", format: "a4" });
   doc.setProperties({ title: `Quotation ${quotationNumber(quotation)}`, subject: `Quotation for ${quotation.company || "company"}`, author: COMPANY.name });
@@ -518,6 +519,12 @@ export async function downloadQuotationPdf({ quotation, lead, products = [], ban
   doc.text(["Thank you for your business.", "We look forward to a long and mutually beneficial association."], 122, signatureY + 8, { maxWidth: 78, lineHeightFactor: 1.25 });
 
   addPageFooter(doc, { location: locationIcon, phone: phoneIcon, email: emailIcon, web: webIcon }, quotation);
+  return doc;
+}
+
+export async function downloadQuotationPdf(options) {
+  const doc = await createQuotationPdf(options);
+  const { quotation } = options;
   const safeName = String(quotation.company || "company").replace(/[^a-z0-9_-]+/gi, "-").replace(/^-|-$/g, "");
   doc.save(`${quotationNumber(quotation).replaceAll("/", "-")}-${safeName || "company"}.pdf`);
 }
