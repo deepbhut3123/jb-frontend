@@ -30,22 +30,11 @@ function normalizeCompanyPersons(companyPersons = []) {
     .filter(Boolean);
 }
 
-function cleanupLeadTableEnhancements() {
-  window.dispatchEvent(new Event("jb:lead-table-update-start"));
-  document
-    .querySelectorAll(".table-select-cell, .table-lead-date-cell")
-    .forEach((cell) => cell.remove());
-  document
-    .querySelectorAll(".table-select-heading, .table-lead-date-heading")
-    .forEach((cell) => cell.remove());
-}
-
-function finishLeadTableEnhancements(leads) {
-  requestAnimationFrame(() =>
-    window.dispatchEvent(
-      new CustomEvent("jb:lead-table-update-end", { detail: { leads } }),
-    ),
-  );
+function formatLeadDate(value) {
+  if (!value) return "N/A";
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return "N/A";
+  return [String(date.getDate()).padStart(2, "0"), String(date.getMonth() + 1).padStart(2, "0"), date.getFullYear()].join("/");
 }
 
 function LeadOptionManager({ type, label, options, token, onClose, onChanged }) {
@@ -78,7 +67,7 @@ function LeadOptionManager({ type, label, options, token, onClose, onChanged }) 
   return <div className="modal-backdrop" role="presentation" onMouseDown={(event) => event.target === event.currentTarget && !saving && onClose()}><div className="confirm-modal lead-option-modal"><div className="modal-heading"><div><span className="dashboard-kicker">Lead configuration</span><h2>{label} values</h2></div><button className="modal-close" disabled={saving} type="button" aria-label="Close" onClick={onClose}><X size={18} /></button></div><form className="lead-option-form" onSubmit={saveOption}><input value={value} onChange={(event) => setValue(event.target.value)} placeholder={`Add ${label.toLowerCase()}`} /><LoadingButton loading={saving} loadingText={editing ? "Saving..." : "Adding..."}>{editing ? "Save" : "Add"}</LoadingButton>{editing && <button className="secondary-action" disabled={saving} type="button" onClick={() => { setEditing(null); setValue(""); }}>Cancel</button>}</form><div className="lead-option-list">{options.map((option) => <div className="lead-option-row" key={option._id}><span>{option.value}</span><button className="lead-option-icon edit" type="button" title={`Edit ${option.value}`} aria-label={`Edit ${option.value}`} onClick={() => { setEditing(option); setValue(option.value); }}><Edit3 size={15} /></button><button className="lead-option-icon delete" type="button" title={`Delete ${option.value}`} aria-label={`Delete ${option.value}`} onClick={() => removeOption(option)}><Trash2 size={15} /></button></div>)}</div></div></div>;
 }
 
-function LeadsPanel({ leads, setLeads, isAdmin, users, token, currentUser, leadOptions, setLeadOptions }) {
+function LeadsPanel({ leads, setLeads, selectedLeadIds, setSelectedLeadIds, isAdmin, users, token, currentUser, leadOptions, setLeadOptions }) {
   const permissionUser = getSession()?.user;
   const canCreate = can(permissionUser, 'leads.create');
   const canEdit = can(permissionUser, 'leads.edit');
@@ -133,7 +122,7 @@ function LeadsPanel({ leads, setLeads, isAdmin, users, token, currentUser, leadO
     nextFollowUp: "",
   });
   const filteredLeads = leads;
-  useEffect(() => { finishLeadTableEnhancements(leads); }, [leads]);
+  useEffect(() => { setSelectedLeadIds([]); }, [leads, setSelectedLeadIds]);
   const assignableUsers = isAdmin
     ? users
     : [{ _id: currentUser.id, name: currentUser.name, roleLabel: "User" }];
@@ -180,14 +169,12 @@ function LeadsPanel({ leads, setLeads, isAdmin, users, token, currentUser, leadO
       .finally(() => { if (currentRequest === searchRequestId.current) setSearching(false); });
   }, [dateRange, debouncedSearch, page, setLeads, status, token]);
   function commitLeads(nextLeads) {
-    cleanupLeadTableEnhancements();
     setLeads([...nextLeads]);
   }
   useEffect(() => {
     function refreshLeads(event) {
       const nextLeads = event.detail?.leads;
       if (!Array.isArray(nextLeads)) return;
-      cleanupLeadTableEnhancements();
       setLeads([...nextLeads]);
     }
     window.addEventListener("jb:leads-refreshed", refreshLeads);
@@ -592,9 +579,11 @@ function LeadsPanel({ leads, setLeads, isAdmin, users, token, currentUser, leadO
         <table className="leads-table">
           <thead>
             <tr>
+              <th className="table-select-heading" scope="col"><span className="loading-sr-only">Select</span></th>
               <th scope="col">S.No.</th>
               <th>Company</th>
               <th>City</th>
+              <th className="table-lead-date-heading">Lead date</th>
               <th>Contact</th>
               <th>Source</th>
               <th>Stage</th>
@@ -612,6 +601,7 @@ function LeadsPanel({ leads, setLeads, isAdmin, users, token, currentUser, leadO
                   data-record-id={lead._id}
                   onClick={() => setDialog({ mode: "details", lead })}
                 >
+                  <td className="table-select-cell" onClick={(event) => event.stopPropagation()}><input className="table-lead-checkbox" type="checkbox" title="Select lead" aria-label={`Select ${lead.company || "lead"}`} checked={selectedLeadIds.includes(lead._id)} onChange={(event) => setSelectedLeadIds((current) => event.target.checked ? [...new Set([...current, lead._id])] : current.filter((id) => id !== lead._id))} /></td>
                   <td>{index + 1}</td>
                   <td>
                     <button
@@ -630,6 +620,7 @@ function LeadsPanel({ leads, setLeads, isAdmin, users, token, currentUser, leadO
                     </button>
                   </td>
                   <td>{lead.city || "N/A"}</td>
+                  <td className="table-lead-date-cell">{formatLeadDate(lead.nextFollowUp || lead.createdAt)}</td>
                   <td>
                     <div className="lead-contact">
                       <span>{lead.companyPersons?.[0]?.email || "No email"}</span>
@@ -714,7 +705,7 @@ function LeadsPanel({ leads, setLeads, isAdmin, users, token, currentUser, leadO
               ))
             ) : (
               <tr>
-                <td className="empty-table" colSpan="9">
+                <td className="empty-table" colSpan="11">
                   No leads match your filters.
                 </td>
               </tr>

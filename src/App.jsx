@@ -26,13 +26,14 @@ function currentPath() { return window.location.pathname.replace(/\/$/, '') || '
 
 function App() {
   const [path, setPath] = useState(currentPath);
+  const [selectedLeadIds, setSelectedLeadIds] = useState([]);
   useEffect(() => { const onPopState = () => setPath(currentPath()); window.addEventListener('popstate', onPopState); return () => window.removeEventListener('popstate', onPopState); }, []);
   const route = protectedRoutes[path];
   if (route) {
     const session = getSession();
     if (!session) return <RedirectToLogin />;
     if ((route.adminOnly && !isAdministrator(session.user)) || (!route.adminOnly && !canView(session.user, route.section))) return <RedirectToAllowedPage user={session.user} />;
-    return <><ExportLeadsButton section={route.section} /><CrmWorkspace section={route.section} /></>;
+    return <><ExportLeadsButton section={route.section} selectedLeadIds={selectedLeadIds} setSelectedLeadIds={setSelectedLeadIds} /><CrmWorkspace section={route.section} selectedLeadIds={selectedLeadIds} setSelectedLeadIds={setSelectedLeadIds} /></>;
   }
   if (path === '/register') return <AuthPage mode="register" />;
   if (path === '/forgot-password') return <AuthPage mode="forgot" />;

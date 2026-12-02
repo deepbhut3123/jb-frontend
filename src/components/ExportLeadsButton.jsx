@@ -1,7 +1,7 @@
 import { DatePicker } from 'antd';
 import dayjs from 'dayjs';
 import { CalendarClock, Download, X } from 'lucide-react';
-import { useEffect, useRef, useState } from 'react';
+import { useRef, useState } from 'react';
 import { toast } from 'react-toastify';
 import { api, getSession } from '../services/api.js';
 import LoadingButton from './LoadingButton.jsx';
@@ -10,112 +10,15 @@ function csvValue(value) {
   return `"${String(value ?? '').replace(/"/g, '""')}"`;
 }
 
-function formatExportDate(value) {
-  if (!value) return 'N/A';
-  const date = new Date(value);
-  if (Number.isNaN(date.getTime())) return 'N/A';
-  return [String(date.getDate()).padStart(2, '0'), String(date.getMonth() + 1).padStart(2, '0'), date.getFullYear()].join('/');
-}
-
-function ExportLeadsButton({ section = 'leads' }) {
-  const [selectedLeadIds, setSelectedLeadIds] = useState([]);
+function ExportLeadsButton({ section = 'leads', selectedLeadIds = [], setSelectedLeadIds }) {
   const [bulkDialogOpen, setBulkDialogOpen] = useState(false);
   const [bulkSaving, setBulkSaving] = useState(false);
   const [bulkForm, setBulkForm] = useState({ date: '', nextDate: '', description: '' });
-  const selectedLeadIdsRef = useRef([]);
-  const leadCache = useRef([]);
-  const pausedRef = useRef(false);
   const bulkSavingRef = useRef(false);
 
   function updateSelection(updater) {
-    setSelectedLeadIds((current) => {
-      const next = typeof updater === 'function' ? updater(current) : updater;
-      selectedLeadIdsRef.current = next;
-      return next;
-    });
+    setSelectedLeadIds(updater);
   }
-
-  useEffect(() => {
-    function attachCheckboxes() {
-      if (pausedRef.current) return;
-      const table = document.querySelector('.leads-table');
-      if (!table) return;
-      const header = table.querySelector('thead tr');
-      if (header && !header.querySelector('.table-select-heading')) {
-        const cell = document.createElement('th');
-        cell.className = 'table-select-heading';
-        header.prepend(cell);
-      }
-      if (header && !header.querySelector('.table-lead-date-heading')) {
-        const cell = document.createElement('th');
-        cell.className = 'table-lead-date-heading';
-        cell.textContent = 'Lead date';
-        header.insertBefore(cell, header.children[4] || null);
-      }
-      table.querySelectorAll('tbody tr').forEach((row) => {
-        const leadId = row.dataset.leadId;
-        const firstCell = row.querySelector('td');
-        if (!firstCell || !leadId) return;
-        if (firstCell.querySelector('.table-lead-checkbox')) {
-          firstCell.querySelector('.table-lead-checkbox').checked = selectedLeadIdsRef.current.includes(leadId);
-          const lead = leadCache.current.find((item) => item._id === leadId);
-          if (!row.querySelector('.table-lead-date-cell')) {
-            const dateCell = document.createElement('td');
-            dateCell.className = 'table-lead-date-cell';
-            dateCell.textContent = formatExportDate(lead?.nextFollowUp || lead?.createdAt);
-            row.insertBefore(dateCell, row.children[4] || null);
-          } else {
-            row.querySelector('.table-lead-date-cell').textContent = formatExportDate(lead?.nextFollowUp || lead?.createdAt);
-          }
-          return;
-        }
-        const cell = document.createElement('td');
-        cell.className = 'table-select-cell';
-        const checkbox = document.createElement('input');
-        checkbox.className = 'table-lead-checkbox';
-        checkbox.type = 'checkbox';
-        checkbox.title = 'Select lead';
-        checkbox.checked = selectedLeadIdsRef.current.includes(leadId);
-        checkbox.addEventListener('click', (event) => event.stopPropagation());
-        checkbox.addEventListener('change', (event) => {
-          updateSelection((current) => event.target.checked
-            ? [...new Set([...current, leadId])]
-            : current.filter((item) => item !== leadId));
-        });
-        cell.append(checkbox);
-        row.prepend(cell);
-        const lead = leadCache.current.find((item) => item._id === leadId);
-        if (!row.querySelector('.table-lead-date-cell')) {
-          const dateCell = document.createElement('td');
-          dateCell.className = 'table-lead-date-cell';
-          dateCell.textContent = formatExportDate(lead?.nextFollowUp || lead?.createdAt);
-          row.insertBefore(dateCell, row.children[4] || null);
-        }
-      });
-    }
-
-    function pauseEnhancements() {
-      pausedRef.current = true;
-    }
-
-    function resumeEnhancements(event) {
-      leadCache.current = event.detail?.leads || leadCache.current;
-      pausedRef.current = false;
-      updateSelection([]);
-      attachCheckboxes();
-    }
-
-    attachCheckboxes();
-    window.addEventListener('jb:lead-table-update-start', pauseEnhancements);
-    window.addEventListener('jb:lead-table-update-end', resumeEnhancements);
-    const observer = new MutationObserver(attachCheckboxes);
-    observer.observe(document.querySelector('.crm-content') || document.body, { childList: true, subtree: true });
-    return () => {
-      observer.disconnect();
-      window.removeEventListener('jb:lead-table-update-start', pauseEnhancements);
-      window.removeEventListener('jb:lead-table-update-end', resumeEnhancements);
-    };
-  }, []);
 
   async function exportLeads() {
     try {
@@ -182,7 +85,6 @@ function ExportLeadsButton({ section = 'leads' }) {
 
       const response = await api.leads(token);
       const refreshedLeads = response.leads || [];
-      leadCache.current = refreshedLeads;
       updateSelection([]);
       setBulkDialogOpen(false);
       window.dispatchEvent(new CustomEvent('jb:leads-refreshed', { detail: { leads: refreshedLeads } }));

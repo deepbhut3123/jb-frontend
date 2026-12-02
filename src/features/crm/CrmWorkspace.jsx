@@ -23,7 +23,7 @@ import { canView, isAdministrator } from '../../utils/permissions.js';
 
 const routePaths = { dashboard: '/dashboard', leads: '/leads', quotations: '/quotations', salesOrders: '/sales-orders', reports: '/reports', categories: '/categories', products: '/products', users: '/users', roles: '/roles', whatsapp: '/whatsapp', settings: '/settings', customers: '/customers', profile: '/profile' };
 
-function CrmWorkspace({ section = 'dashboard' }) {
+function CrmWorkspace({ section = 'dashboard', selectedLeadIds = [], setSelectedLeadIds }) {
   const session = getSession();
   const [currentUser, setCurrentUser] = useState(session.user);
   const isAdmin = isAdministrator(currentUser);
@@ -162,7 +162,7 @@ function CrmWorkspace({ section = 'dashboard' }) {
           : section === 'roles' ? <RolesWorkspace token={session.token} />
           : section === 'reports' ? <ReportsWorkspace token={session.token} />
           : section === 'users' ? <UsersPanel users={users} setUsers={setUsers} token={session.token} />
-          : section === 'leads' ? <LeadsPanel leads={leads} setLeads={setLeads} isAdmin={isAdmin} users={users} token={session.token} currentUser={session.user} leadOptions={leadOptions} setLeadOptions={setLeadOptions} />
+          : section === 'leads' ? <LeadsPanel leads={leads} setLeads={setLeads} selectedLeadIds={selectedLeadIds} setSelectedLeadIds={setSelectedLeadIds} isAdmin={isAdmin} users={users} token={session.token} currentUser={session.user} leadOptions={leadOptions} setLeadOptions={setLeadOptions} />
             : section === 'products' ? <ProductMasterPanel products={products} setProducts={setProducts} categories={categories} setCategories={setCategories} token={session.token} />
               : section === 'categories' ? <CategoryMasterPanel categories={categories} setCategories={setCategories} token={session.token} />
                 : section === 'quotations' ? <QuotationsPanel quotations={quotations} setQuotations={setQuotations} leads={leads} token={session.token} products={products} />
