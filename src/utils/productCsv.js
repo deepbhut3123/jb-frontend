@@ -12,6 +12,7 @@ export const productCsvColumns = [
   { header: 'Margin %', key: 'marginPercent' },
   { header: 'Active', key: 'isActive' },
   { header: 'Image URL', key: 'image' },
+  { header: 'Unit', key: 'unit' },
 ];
 
 function csvCell(value) {
@@ -26,7 +27,7 @@ function productCurrency(product) {
 export function exportProductsCsv(products = []) {
   const lines = [productCsvColumns.map(({ header }) => csvCell(header)).join(',')];
   for (const product of products) {
-    lines.push(productCsvColumns.map(({ key }) => csvCell(key === 'isActive' ? product.isActive === false ? 'No' : 'Yes' : key === 'partCode' ? product.partCode || product.code : key === 'description' ? product.description || product.name : key === 'price' ? (productCurrency(product) === 'INR' ? product.finalRate ?? product.mrp ?? product.salePrice : product.dollarAmount) : key === 'currency' ? productCurrency(product) : product[key])).join(','));
+    lines.push(productCsvColumns.map(({ key }) => csvCell(key === 'isActive' ? product.isActive === false ? 'No' : 'Yes' : key === 'partCode' ? product.partCode || product.code : key === 'description' ? product.description || product.name : key === 'price' ? (productCurrency(product) === 'INR' ? product.finalRate ?? product.mrp ?? product.salePrice : product.dollarAmount) : key === 'currency' ? productCurrency(product) : key === 'unit' ? product.unit || 'Nos.' : product[key])).join(','));
   }
   return `\uFEFF${lines.join('\r\n')}\r\n`;
 }
@@ -68,7 +69,7 @@ export function importProductsCsv(text) {
   const headers = rows[0].map((header) => header.trim().toLowerCase());
   const aliases = { price: ['price', 'usd price', 'dollar amount (usd)', 'dollar amount', 'mrp'], currency: ['currency'], marginPercent: ['margin %', 'margin percentage'] };
   const positions = Object.fromEntries(productCsvColumns.map(({ header, key }) => [key, (aliases[key] || [header.toLowerCase()]).map((alias) => headers.indexOf(alias)).find((position) => position !== -1) ?? -1]));
-  const missing = productCsvColumns.filter(({ key }) => !['subSubCategory', 'marginPercent', 'currency', 'isActive', 'image'].includes(key) && positions[key] === -1).map(({ header }) => header);
+  const missing = productCsvColumns.filter(({ key }) => !['subSubCategory', 'marginPercent', 'currency', 'isActive', 'image', 'unit'].includes(key) && positions[key] === -1).map(({ header }) => header);
   if (missing.length) throw new Error(`Missing column${missing.length === 1 ? '' : 's'}: ${missing.join(', ')}.`);
   const products = [];
   const errors = [];
@@ -95,9 +96,12 @@ export function importProductsCsv(text) {
     const marginPercent = value('marginPercent') || '0';
     const gst = value('taxRate') || '18';
     const active = value('isActive').toLowerCase();
+    const rawUnit = value('unit').toLowerCase();
+    const unit = !rawUnit || ['nos', 'nos.'].includes(rawUnit) ? 'Nos.' : rawUnit === 'mtr' ? 'Mtr' : null;
     if (category && !partCode && !description && price === '') return;
     if (!partCode || !description || !category || price === '') { errors.push(`Row ${rowNumber}: Part Code, Description, Category, Currency, and Price are required.`); return; }
     if (!['USD', 'INR'].includes(currency)) { errors.push(`Row ${rowNumber}: Currency must be USD or INR.`); return; }
+    if (!unit) { errors.push(`Row ${rowNumber}: Unit must be Nos. or Mtr.`); return; }
     if (partCode.length > 40 || description.length > 1000 || value('brand').length > 80 || value('hsnCode').length > 20) { errors.push(`Row ${rowNumber}: a field exceeds its maximum length.`); return; }
     if (!/^\d+(?:\.\d+)?$/.test(price)) { errors.push(`Row ${rowNumber}: Price must be a non-negative number.`); return; }
     if (!/^\d+(?:\.\d+)?$/.test(marginPercent)) { errors.push(`Row ${rowNumber}: Margin % must be a non-negative number.`); return; }
@@ -105,7 +109,7 @@ export function importProductsCsv(text) {
     if (active && !['yes', 'no', 'true', 'false', '1', '0', 'active', 'inactive'].includes(active)) { errors.push(`Row ${rowNumber}: Active must be Yes or No.`); return; }
     if (seenCodes.has(partCode)) { errors.push(`Row ${rowNumber}: Part Code ${partCode} appears more than once.`); return; }
     seenCodes.add(partCode);
-    products.push({ rowNumber, partCode, description, brand: value('brand'), category, subCategory, ...(positions.subSubCategory === -1 ? {} : { subSubCategory }), hsnCode: value('hsnCode'), taxRate: Number(gst), currency, ...(currency === 'USD' ? { dollarAmount: Number(price), marginPercent: Number(marginPercent) } : { mrp: Number(price), dollarAmount: 0, marginPercent: 0 }), isActive: !['no', 'false', '0', 'inactive'].includes(active), image: value('image') });
+    products.push({ rowNumber, partCode, description, brand: value('brand'), category, subCategory, ...(positions.subSubCategory === -1 ? {} : { subSubCategory }), hsnCode: value('hsnCode'), taxRate: Number(gst), currency, ...(currency === 'USD' ? { dollarAmount: Number(price), marginPercent: Number(marginPercent) } : { mrp: Number(price), dollarAmount: 0, marginPercent: 0 }), isActive: !['no', 'false', '0', 'inactive'].includes(active), image: value('image'), unit });
   });
   return { products, errors, categories };
 }

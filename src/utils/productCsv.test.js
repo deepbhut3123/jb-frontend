@@ -4,13 +4,14 @@ import { exportProductsCsv, importProductsCsv, productCsvColumns } from './produ
 
 test('blank template contains only the import headers', () => {
   assert.equal(exportProductsCsv([]).replace(/^\uFEFF/, '').trim(), productCsvColumns.map(({ header }) => header).join(','));
+  assert.equal(productCsvColumns.at(-1).header, 'Unit');
 });
 
 test('exported CSV imports quoted descriptions and inactive products', () => {
-  const csv = exportProductsCsv([{ partCode: 'JB-01', description: 'Valve, "large"\nsteel', brand: 'JB', category: 'Valves', subCategory: 'Steel', subSubCategory: 'Stainless', hsnCode: '1234', taxRate: 5, dollarAmount: 129.5, marginPercent: 12, isActive: false, image: '/public/products/valve.png' }]);
+  const csv = exportProductsCsv([{ partCode: 'JB-01', description: 'Valve, "large"\nsteel', brand: 'JB', category: 'Valves', subCategory: 'Steel', subSubCategory: 'Stainless', hsnCode: '1234', taxRate: 5, unit: 'Mtr', dollarAmount: 129.5, marginPercent: 12, isActive: false, image: '/public/products/valve.png' }]);
   const result = importProductsCsv(csv);
   assert.deepEqual(result.errors, []);
-  assert.deepEqual(result.products, [{ rowNumber: 2, partCode: 'JB-01', description: 'Valve, "large"\nsteel', brand: 'JB', category: 'Valves', subCategory: 'Steel', subSubCategory: 'Stainless', hsnCode: '1234', taxRate: 5, currency: 'USD', dollarAmount: 129.5, marginPercent: 12, isActive: false, image: '/public/products/valve.png' }]);
+  assert.deepEqual(result.products, [{ rowNumber: 2, partCode: 'JB-01', description: 'Valve, "large"\nsteel', brand: 'JB', category: 'Valves', subCategory: 'Steel', subSubCategory: 'Stainless', hsnCode: '1234', taxRate: 5, currency: 'USD', dollarAmount: 129.5, marginPercent: 12, isActive: false, image: '/public/products/valve.png', unit: 'Mtr' }]);
 });
 
 test('import rejects duplicate part codes and invalid prices without sending those rows', () => {
@@ -42,6 +43,14 @@ test('previous templates without a sub-sub category column still import', () => 
   assert.equal(Object.hasOwn(result.products[0], 'subSubCategory'), false);
   assert.equal(result.products[0].dollarAmount, 100);
   assert.equal(result.products[0].marginPercent, 0);
+  assert.equal(result.products[0].unit, 'Nos.');
+});
+
+test('import rejects unsupported units', () => {
+  const csv = `${exportProductsCsv([])}JB-04,Pipe,,Pipes,,,,18,INR,100,0,Yes,,Box\r\n`;
+  const result = importProductsCsv(csv);
+  assert.equal(result.products.length, 0);
+  assert.match(result.errors[0], /Unit must be Nos\. or Mtr/);
 });
 
 test('INR imports use the price directly and do not apply USD conversion', () => {

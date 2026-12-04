@@ -107,6 +107,7 @@ function LeadsPanel({ leads, setLeads, selectedLeadIds, setSelectedLeadIds, isAd
   const [sendingFollowUp, setSendingFollowUp] = useState(null);
   const [form, setForm] = useState({
     company: "",
+    gstNumber: "",
     address1: "",
     address2: "",
     area: "",
@@ -337,6 +338,7 @@ function LeadsPanel({ leads, setLeads, selectedLeadIds, setSelectedLeadIds, isAd
   function openCreate() {
     setForm({
       company: "",
+      gstNumber: "",
       address1: "", address2: "", area: "", city: "", state: "",
       website: "",
       customerType: "", segment: "", companyPersons: [{ ...emptyCompanyPerson }], leadSource: "",
@@ -350,6 +352,7 @@ function LeadsPanel({ leads, setLeads, selectedLeadIds, setSelectedLeadIds, isAd
     const companyPersons = normalizeCompanyPersons(lead.companyPersons);
     setForm({
       company: lead.company === "N/A" ? "" : lead.company,
+      gstNumber: lead.gstNumber || "",
       address1: lead.address1 || "", address2: lead.address2 || "", area: lead.area || "", city: lead.city || "", state: lead.state || "",
       website: lead.website || "",
       customerType: lead.customerType || "", segment: lead.segment || "", companyPersons: companyPersons.length ? companyPersons : [{ ...emptyCompanyPerson }], leadSource: lead.leadSource || lead.source || "",
@@ -363,6 +366,7 @@ function LeadsPanel({ leads, setLeads, selectedLeadIds, setSelectedLeadIds, isAd
     try {
       const result = await api.updateLead(token, lead._id, {
         company: lead.company === "N/A" ? "" : lead.company,
+        gstNumber: lead.gstNumber || "",
         address1: lead.address1 || "", address2: lead.address2 || "", area: lead.area || "", city: lead.city || "", state: lead.state || "",
         website: lead.website || "",
         customerType: lead.customerType || "Individual", segment: lead.segment || "SMB", companyPersons: lead.companyPersons || [],
@@ -743,6 +747,7 @@ function LeadsPanel({ leads, setLeads, selectedLeadIds, setSelectedLeadIds, isAd
             </div>
             <div className="modal-fields">
               <label>Company name<input className="lead-name-input" value={form.company} onChange={(event) => setForm({ ...form, company: event.target.value })} placeholder="Company name" /></label>
+              <label>GST number (optional)<input value={form.gstNumber} maxLength={15} autoCapitalize="characters" onChange={(event) => setForm({ ...form, gstNumber: event.target.value.toUpperCase() })} placeholder="Enter GST number" /></label>
               <label>
                 Address 1
                 <input
@@ -863,6 +868,7 @@ function LeadsPanel({ leads, setLeads, selectedLeadIds, setSelectedLeadIds, isAd
               </button>
             </div>
             <div className="lead-detail-grid">
+              <div><span>GST number</span><strong>{details.gstNumber || "Not provided"}</strong></div>
               <div><span>Address 1</span><strong>{details.address1 || "No address"}</strong></div>
               <div><span>Address 2</span><strong>{details.address2 || "Not provided"}</strong></div>
               <div><span>Area</span><strong>{details.area || "Not provided"}</strong></div>
