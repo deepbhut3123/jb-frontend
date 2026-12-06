@@ -13,6 +13,7 @@ import LeadsPanel from './pages/LeadsWorkspace.jsx';
 import QuotationsPanel from './pages/QuotationsWorkspace.jsx';
 import UsersPanel from './pages/UsersWorkspace.jsx';
 import WhatsAppWorkspace from './pages/WhatsAppWorkspace.jsx';
+import FollowUpManagement from './pages/FollowUpManagement.jsx';
 import PricingSettingsWorkspace from './pages/PricingSettingsWorkspace.jsx';
 import CustomersWorkspace from './pages/CustomersWorkspace.jsx';
 import ProfileWorkspace from './pages/ProfileWorkspace.jsx';
@@ -21,7 +22,7 @@ import ReportsWorkspace from './pages/ReportsWorkspace.jsx';
 import SalesOrdersWorkspace from './pages/SalesOrdersWorkspace.jsx';
 import { canView, isAdministrator } from '../../utils/permissions.js';
 
-const routePaths = { dashboard: '/dashboard', leads: '/leads', quotations: '/quotations', salesOrders: '/sales-orders', reports: '/reports', categories: '/categories', products: '/products', users: '/users', roles: '/roles', whatsapp: '/whatsapp', settings: '/settings', customers: '/customers', profile: '/profile' };
+const routePaths = { dashboard: '/dashboard', leads: '/leads', quotations: '/quotations', followups: '/followups', salesOrders: '/sales-orders', reports: '/reports', categories: '/categories', products: '/products', users: '/users', roles: '/roles', whatsapp: '/whatsapp', settings: '/settings', customers: '/customers', profile: '/profile' };
 
 function CrmWorkspace({ section = 'dashboard', selectedLeadIds = [], setSelectedLeadIds }) {
   const session = getSession();
@@ -159,6 +160,7 @@ function CrmWorkspace({ section = 'dashboard', selectedLeadIds = [], setSelected
           : section === 'customers' ? <CustomersWorkspace leads={leads} setLeads={setLeads} token={session.token} />
           : section === 'settings' ? <PricingSettingsWorkspace token={session.token} />
           : section === 'whatsapp' ? <WhatsAppWorkspace token={session.token} />
+          : section === 'followups' ? <FollowUpManagement token={session.token} />
           : section === 'roles' ? <RolesWorkspace token={session.token} />
           : section === 'reports' ? <ReportsWorkspace token={session.token} />
           : section === 'users' ? <UsersPanel users={users} setUsers={setUsers} token={session.token} />

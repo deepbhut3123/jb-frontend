@@ -4,6 +4,7 @@ import { getPendingRequests, subscribeToRequests } from '../services/requestLoad
 const loadingHoldMs = 500;
 const moduleRequests = {
   whatsapp: ['api/whatsapp/settings', 'api/users', 'api/lead-options'],
+  followups: ['api/followups'],
   dashboard: ['api/leads'],
   leads: ['api/leads', 'api/users', 'api/lead-options'],
   users: ['api/users'],

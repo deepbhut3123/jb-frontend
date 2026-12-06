@@ -14,7 +14,7 @@ import { quotationItemUnit } from '../../../utils/quotationUnit.js';
 
 const quotationStatuses = ["Draft", "Sent", "Accepted", "Rejected"];
 
-const emptyItem = { productId: "", productName: "", description: "", quantity: 1, unitPrice: "", taxRate: 18, discountPercent: 0, discountAmount: 0, discountMode: "percent" };
+const emptyItem = { productId: "", productName: "", description: "", unit: "Nos.", quantity: 1, unitPrice: "", taxRate: 18, discountPercent: 0, discountAmount: 0, discountMode: "percent" };
 const emptyForm = { leadId: "", contactPersonId: "", contactPersonKey: "", contactName: "", contactRole: "", company: "", email: "", phone: "", notes: "", freightPacking: 0, generalDiscountPercent: 0, generalDiscountAmount: 0, generalDiscountMode: "percent", items: [emptyItem], quotationDate: dayjs().format("YYYY-MM-DD"), status: "Draft", revisedFromId: "" };
 
 function indianMobileDigits(value) {
@@ -25,7 +25,7 @@ function indianMobileDigits(value) {
 }
 
 function savedQuotationItem(item) {
-  return { productId: item.productId || "", productName: item.productCode || item.productName || "", description: item.description ?? item.productName ?? "", quantity: item.quantity, unitPrice: item.unitPrice ?? "", taxRate: item.taxRate ?? 18, discountPercent: item.discountPercent || 0, discountAmount: item.discountAmount || 0, discountMode: "percent" };
+  return { productId: item.productId || "", productName: item.productCode || item.productName || "", description: item.description ?? item.productName ?? "", unit: item.unit || "Nos.", quantity: item.quantity, unitPrice: item.unitPrice ?? "", taxRate: item.taxRate ?? 18, discountPercent: item.discountPercent || 0, discountAmount: item.discountAmount || 0, discountMode: "percent" };
 }
 
 function formatCurrency(value) {
@@ -286,6 +286,23 @@ function QuotationsPanel({ quotations, setQuotations, leads, token, products }) 
     } catch (error) { toast.error(error.message); }
   }
 
+  async function productsForQuotation(quotation) {
+    const ids = [...new Set((quotation.items || []).map((item) => String(item.productId || '')).filter(Boolean))];
+    const codes = [...new Set((quotation.items || []).map((item) => String(item.productCode || item.productName || '').trim().toUpperCase()).filter(Boolean))];
+    if (!ids.length && !codes.length) return products;
+    const response = await api.products(token, { ids: ids.join(','), codes: codes.join(','), limit: 1000 });
+    const currentProducts = [...products, ...(response.products || [])];
+    const foundIds = new Set(currentProducts.map((product) => String(product._id)));
+    const missingCodes = [...new Set((quotation.items || [])
+      .filter((item) => item.productId && !foundIds.has(String(item.productId)))
+      .map((item) => String(item.productCode || item.productName || '').trim().toUpperCase())
+      .filter(Boolean))];
+    if (!missingCodes.length) return currentProducts;
+    const searchResults = await Promise.all(missingCodes.map((code) => api.products(token, { search: code, limit: 100 })));
+    return [...currentProducts, ...searchResults.flatMap((result, index) => (result.products || [])
+      .filter((product) => [product.partCode, product.code].some((value) => String(value || '').trim().toUpperCase() === missingCodes[index])))];
+  }
+
   async function submitQuotation(event) {
     event.preventDefault();
     const sendEmail = event.nativeEvent.submitter?.dataset.sendEmail === "true";
@@ -306,11 +323,12 @@ function QuotationsPanel({ quotations, setQuotations, leads, token, products }) 
       if (sendEmail) {
         setDialog({ mode: "edit", quotation: result.quotation });
         const lead = leads.find((item) => String(item._id) === String(result.quotation.leadId)) || result.quotation.leadAddress;
-        const [{ createQuotationPdf }, { settings: bankDetails }] = await Promise.all([
+        const [{ createQuotationPdf }, { settings: bankDetails }, currentProducts] = await Promise.all([
           import("../../../utils/quotationPdf.js"),
           api.bankSettings(token),
+          productsForQuotation(result.quotation),
         ]);
-        const pdf = await createQuotationPdf({ quotation: result.quotation, lead, products, bankDetails });
+        const pdf = await createQuotationPdf({ quotation: result.quotation, lead, products: currentProducts, bankDetails });
         const sent = await api.sendQuotationEmail(token, result.quotation._id, pdf.output("blob"));
         commitQuotations((current) => current.map((item) => item._id === sent.quotation._id ? sent.quotation : item));
         setDialog(null);
@@ -350,11 +368,12 @@ function QuotationsPanel({ quotations, setQuotations, leads, token, products }) 
     setPendingDownloads((current) => ({ ...current, [quotation._id]: true }));
     try {
       const lead = leads.find((item) => String(item._id) === String(quotation.leadId)) || quotation.leadAddress;
-      const [{ downloadQuotationPdf }, { settings: bankDetails }] = await Promise.all([
+      const [{ downloadQuotationPdf }, { settings: bankDetails }, currentProducts] = await Promise.all([
         import("../../../utils/quotationPdf.js"),
         api.bankSettings(token),
+        productsForQuotation(quotation),
       ]);
-      await downloadQuotationPdf({ quotation, lead, products, bankDetails });
+      await downloadQuotationPdf({ quotation, lead, products: currentProducts, bankDetails });
       toast.success("Quotation PDF downloaded.");
     } catch (error) {
       toast.error(error.message || "Could not create the quotation PDF.");
@@ -377,11 +396,12 @@ function QuotationsPanel({ quotations, setQuotations, leads, token, products }) 
     setPreview({ loading: true, title: quotation.company || "Quotation" });
     try {
       const lead = leads.find((item) => String(item._id) === String(quotation.leadId)) || quotation.leadAddress;
-      const [{ createQuotationPdf }, { settings: bankDetails }] = await Promise.all([
+      const [{ createQuotationPdf }, { settings: bankDetails }, currentProducts] = await Promise.all([
         import("../../../utils/quotationPdf.js"),
         api.bankSettings(token),
+        productsForQuotation(quotation),
       ]);
-      const doc = await createQuotationPdf({ quotation, lead, products, bankDetails });
+      const doc = await createQuotationPdf({ quotation, lead, products: currentProducts, bankDetails });
       if (requestId !== previewRequest.current) return;
       const url = URL.createObjectURL(doc.output("blob"));
       previewUrl.current = url;
@@ -399,6 +419,7 @@ function QuotationsPanel({ quotations, setQuotations, leads, token, products }) 
       return {
         ...item,
         productCode: product?.partCode || product?.code || "",
+        unit: quotationItemUnit(item, product),
         unitPrice: itemUnitPrice(item),
         taxRate: Number(product?.taxRate ?? item.taxRate ?? 0),
         lineSubtotal,
@@ -426,7 +447,7 @@ function QuotationsPanel({ quotations, setQuotations, leads, token, products }) 
     const product = products.find((entry) => String(entry._id) === String(productId));
     if (!product) return;
     const catalogPrice = Number(product.finalRate ?? product.mrp ?? product.salePrice ?? 0);
-    updateItem(index, { productId, productName: product.partCode || product.code || product.name || "Product", description: product.description || product.name || "", unitPrice: catalogPrice, taxRate: product.taxRate ?? 0 });
+    updateItem(index, { productId, productName: product.partCode || product.code || product.name || "Product", description: product.description || product.name || "", unit: product.unit || "Nos.", unitPrice: catalogPrice, taxRate: product.taxRate ?? 0 });
     if (!form.leadId) return;
     try {
       const { suggestions = [] } = await api.quotationPriceSuggestion(token, form.leadId, productId, product.partCode || product.code || product.name || '');
@@ -441,7 +462,7 @@ function QuotationsPanel({ quotations, setQuotations, leads, token, products }) 
   }
 
   function typeCustomProduct(index, productName) {
-    updateItem(index, { productId: "", productName, unitPrice: "", taxRate: 18 });
+    updateItem(index, { productId: "", productName, unit: "Nos.", unitPrice: "", taxRate: 18 });
   }
 
   function changeProduct(index, productName) {
@@ -603,7 +624,7 @@ function QuotationsPanel({ quotations, setQuotations, leads, token, products }) 
                     <label className="quotation-item-field"><span className="quotation-item-field-label">Product</span><AutoComplete className="antd-crm-select quotation-product-select" value={item.productName || ""} placeholder="Select or type product" options={productOptions} filterOption={(input, option) => option.searchText.toLowerCase().includes(input.toLowerCase())} optionRender={(option) => <div className="quotation-product-option" title={option.data.description}><strong>{option.data.label}</strong><small>MRP: Rs. {option.data.price.toLocaleString("en-IN", { minimumFractionDigits: 2 })}</small></div>} onChange={(productName) => changeProduct(index, productName)} /></label>
                     <label className="quotation-item-field"><span className="quotation-item-field-label">Description</span><textarea maxLength={1000} rows={2} value={item.description || ""} onChange={(event) => updateItem(index, { description: event.target.value })} placeholder="Product description (editable)" /></label>
                     <label className="quotation-item-field"><span className="quotation-item-field-label">MRP</span>{item.productId ? <span className="quotation-rate-display">{formatCurrency(mrp)}</span> : <input className="quotation-custom-rate" aria-label={`MRP for custom product ${index + 1}`} required min="0" step="0.01" type="number" value={item.unitPrice} onChange={(event) => updateItem(index, { unitPrice: event.target.value, rateInput: undefined })} placeholder="MRP" />}</label>
-                    <label className="quotation-item-field"><span className="quotation-item-field-label">Qty / Unit</span><div className="quotation-quantity-field"><input required min="0.01" step="0.01" type="number" value={item.quantity} onChange={(event) => updateItem(index, { quantity: event.target.value })} placeholder="Qty" aria-label={`Quantity for product ${index + 1}`} /><span>{quotationItemUnit(product?.partCode || product?.code || item.productName)}</span></div></label>
+                    <label className="quotation-item-field"><span className="quotation-item-field-label">Qty / Unit</span><div className="quotation-quantity-field"><input required min="0.01" step="0.01" type="number" value={item.quantity} onChange={(event) => updateItem(index, { quantity: event.target.value })} placeholder="Qty" aria-label={`Quantity for product ${index + 1}`} /><span>{quotationItemUnit(item, product)}</span></div></label>
                     <label className="quotation-item-field"><span className="quotation-item-field-label">GST %</span><input required min="0" max="100" step="any" type="number" value={item.productId ? product?.taxRate ?? 0 : item.taxRate} disabled={Boolean(item.productId)} onChange={(event) => updateItem(index, { taxRate: event.target.value })} placeholder="GST" /></label>
                     <label className="quotation-item-field"><span className="quotation-item-field-label">Discount %</span><input aria-label={`Discount percentage for item ${index + 1}`} inputMode="decimal" type="text" value={item.discountMode === "amount" ? itemEffectiveDiscountPercent(item) : item.discountPercent} onFocus={(event) => event.target.select()} onChange={(event) => updateItemDiscountPercent(index, event.target.value)} placeholder="0%" /></label>
                     <label className="quotation-item-field"><span className="quotation-item-field-label">Rate</span><input aria-label={`Rate after discount for item ${index + 1}`} inputMode="decimal" type="text" value={rateValue} onFocus={(event) => event.target.select()} onBlur={() => updateItem(index, { rateInput: undefined })} onChange={(event) => updateItemRate(index, event.target.value)} placeholder="Rate" /></label>

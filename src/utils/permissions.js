@@ -10,6 +10,7 @@ export const PERMISSION_MODULES = [
   { key: 'users', label: 'User management', actions: ['menu', 'view', 'create', 'edit', 'delete'] },
   { key: 'settings', label: 'Settings', actions: ['menu', 'view', 'edit'] },
   { key: 'whatsapp', label: 'WhatsApp', actions: ['menu', 'view', 'edit'] },
+  { key: 'followups', label: 'Follow-up management', actions: ['menu', 'view', 'edit'] },
 ];
 
 const legacyUserPermissions = new Set([

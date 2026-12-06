@@ -8,7 +8,7 @@ import locationIconUrl from "../assets/contact-location.svg";
 import phoneIconUrl from "../assets/contact-phone.svg";
 import emailIconUrl from "../assets/contact-email.svg";
 import webIconUrl from "../assets/contact-web.svg";
-import { quotationItemUnit } from "./quotationUnit.js";
+import { quotationItemUnit, quotationProductLookup } from "./quotationUnit.js";
 
 const COMPANY = {
   name: "JB CORPORATION",
@@ -315,10 +315,10 @@ export async function createQuotationPdf({ quotation, lead, products = [], bankD
   doc.text("Dear Sir/Madam,", 120, 79);
   doc.text("Thank you for your enquiry. We are pleased to submit our best offer for the following items.", 120, 83, { maxWidth: 75, lineHeightFactor: 1.12 });
 
-  const productMap = new Map(products.map((product) => [String(product._id), product]));
+  const productForItem = quotationProductLookup(products);
   const quotationItems = quotation.items || [];
   const productImages = await Promise.all(quotationItems.map((item) => {
-    const image = productMap.get(String(item.productId))?.image;
+    const image = productForItem(item)?.image;
     return image ? productImage(image).catch(() => null) : null;
   }));
   const freightPacking = Math.max(Number(quotation.freightPacking || 0), 0);
@@ -334,8 +334,8 @@ export async function createQuotationPdf({ quotation, lead, products = [], bankD
   const taxableAmount = Number(quotation.amount || 0);
   const grandTotal = Number((taxableAmount + taxAmount).toFixed(2));
   const rows = quotationItems.map((item, index) => {
-    const product = productMap.get(String(item.productId)) || {};
-    const modelCode = item.productCode || product.partCode || product.code || "";
+    const product = productForItem(item);
+    const modelCode = item.productCode || product?.partCode || product?.code || "";
     const description = item.description || item.productName || "Product";
     const quantity = Number(item.quantity || 0);
     const lineAmount = Number(item.lineTotal ?? (quantity * Number(item.unitPrice || 0)));
@@ -343,10 +343,10 @@ export async function createQuotationPdf({ quotation, lead, products = [], bankD
     return [
       index + 1,
       modelCode || "-",
-      product.brand || "-",
+      product?.brand || "-",
       description,
       money(quantity).replace(/\.00$/, ""),
-      quotationItemUnit(modelCode || item.productName) === "Mtr" ? "Mtr" : item.unit || product.unit || "Nos.",
+      quotationItemUnit(item, product),
       money(effectiveRate),
       money(lineAmount),
     ];

@@ -17,6 +17,7 @@ const protectedRoutes = {
   '/sales-orders': { section: 'salesOrders', path: '/sales-orders' },
   '/reports': { section: 'reports' },
   '/whatsapp': { section: 'whatsapp' },
+  '/followups': { section: 'followups' },
   '/settings': { section: 'settings' },
   '/customers': { section: 'customers' },
   '/profile': { section: 'profile' },
