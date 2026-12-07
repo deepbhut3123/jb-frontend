@@ -611,6 +611,8 @@ function QuotationsPanel({ quotations, setQuotations, leads, token, products }) 
               <label>Phone number<div className="quotation-phone-input"><span>+91</span><input inputMode="numeric" type="tel" maxLength="10" pattern="[0-9]{10}" title="Enter exactly 10 digits" value={form.phone} onChange={(event) => setForm({ ...form, phone: indianMobileDigits(event.target.value) })} placeholder="10-digit mobile number" /></div></label>
               <div className="full-field quotation-items">
                 <div className="quotation-items-heading"><strong>Products</strong><small>Select from Product Master or type a quotation-only product name.</small></div>
+                <div className="quotation-items-scroll" role="region" aria-label="Quotation product fields" tabIndex={0}>
+                  <div className="quotation-items-grid">
                 <div className="quotation-item-labels" aria-hidden="true"><span>Product</span><span>Description</span><span>MRP</span><span>Qty / Unit</span><span>GST %</span><span>Discount %</span><span>Rate</span><span>Amount</span><span /></div>
                 {form.items.map((item, index) => {
                   const subtotal = itemSubtotal(item);
@@ -632,6 +634,8 @@ function QuotationsPanel({ quotations, setQuotations, leads, token, products }) 
                     {form.items.length > 1 ? <button className="icon-action delete" type="button" title="Remove product" onClick={() => setForm({ ...form, items: form.items.filter((_, itemIndex) => itemIndex !== index) })}><Trash2 size={15} /></button> : <span />}
                   </div>;
                 })}
+                  </div>
+                </div>
                 <div className="quotation-product-footer"><button className="secondary-action quotation-add-product" type="button" onClick={() => setForm({ ...form, items: [...form.items, { ...emptyItem }] })}><Plus size={14} />Add product</button><div className="quotation-price-suggestion-area">{Object.entries(priceSuggestions).flatMap(([itemIndex, suggestions]) => suggestions.map((suggestion) => <button key={`${itemIndex}-${suggestion.source}-${suggestion.unitPrice}`} type="button" onClick={() => applySuggestedPrice(Number(itemIndex), suggestion.unitPrice)}>Use Rs. {suggestion.unitPrice.toLocaleString("en-IN")} <small>{suggestion.source === "salesOrder" ? "Sales order" : "Quotation"}</small></button>))}</div></div>
                 <div className="quotation-totals"><span>Products total <strong>Rs. {productsAmount.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</strong></span><span>Freight / Packing <strong>+ Rs. {freightPacking.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</strong></span><span>General discount ({formatPercent(effectiveGeneralDiscountPercent)}%) <strong>- Rs. {generalDiscount.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</strong></span><span>Taxable total <strong>Rs. {quotationTotal.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</strong></span><span>GST tax <strong>+ Rs. {gstTax.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</strong></span><span className="quotation-total">Grand total <strong>Rs. {grandTotal.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</strong></span></div>
               </div>
