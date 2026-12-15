@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { AutoComplete, Dropdown, Select, Tooltip } from "antd";
 import dayjs from "dayjs";
 import { toast } from "react-toastify";
-import { ClipboardPlus, Copy, CopyPlus, Download, Edit3, Eye, LoaderCircle, Mail, MessageCircle, MoreHorizontal, Phone, Plus, Search, Send, StickyNote, Trash2, X } from "lucide-react";
+import { Copy, CopyPlus, Download, Edit3, Eye, LoaderCircle, Mail, MessageCircle, MoreHorizontal, Phone, Plus, Search, Send, StickyNote, Trash2, X } from "lucide-react";
 import { api, getSession } from "../../../services/api.js";
 import { can, isAdministrator } from "../../../utils/permissions.js";
 import { AntDatePicker, LeadDropdown, PhoneLink } from "../CrmControls.jsx";
@@ -96,6 +96,8 @@ function QuotationsPanel({ quotations, setQuotations, leads, token, products }) 
   const canEdit = can(permissionUser, 'quotations.edit');
   const canDelete = can(permissionUser, 'quotations.delete');
   const canCreateSalesOrder = can(permissionUser, 'salesOrders.create');
+  const canCreateProformaInvoice = can(permissionUser, 'proformaInvoices.create');
+  const canCreateInvoice = can(permissionUser, 'invoices.create');
   const canViewAll = can(permissionUser, 'quotations.viewAll');
   const showMargin = isAdministrator(permissionUser);
   const [dialog, setDialog] = useState(null);
@@ -117,6 +119,7 @@ function QuotationsPanel({ quotations, setQuotations, leads, token, products }) 
   const tableWrapRef = useRef(null);
   const [pendingStatuses, setPendingStatuses] = useState({});
   const [pendingDownloads, setPendingDownloads] = useState({});
+  const [pendingConversions, setPendingConversions] = useState({});
   const [priceSuggestions, setPriceSuggestions] = useState({});
   const [form, setForm] = useState(emptyForm);
   const handledDeepLink = useRef(false);
@@ -241,7 +244,6 @@ function QuotationsPanel({ quotations, setQuotations, leads, token, products }) 
       canCreate && { key: "copy", icon: <Copy size={15} />, label: "Duplicate quotation" },
       canCreate && { key: "revise", icon: <CopyPlus size={15} />, label: "Create revision", disabled: !quotation.leadId },
       canEdit && { key: "edit", icon: <Edit3 size={15} />, label: "Edit quotation" },
-      canCreateSalesOrder && quotation.status === "Accepted" && { key: "salesOrder", icon: <ClipboardPlus size={15} />, label: "Open sales order" },
     ].filter(Boolean);
   }
 
@@ -250,7 +252,6 @@ function QuotationsPanel({ quotations, setQuotations, leads, token, products }) 
     else if (action === "copy") openCopy(quotation);
     else if (action === "revise") openRevision(quotation);
     else if (action === "edit") openEdit(quotation);
-    else if (action === "salesOrder") createSalesOrderForQuotation(quotation);
   }
 
   useEffect(() => {
@@ -278,12 +279,30 @@ function QuotationsPanel({ quotations, setQuotations, leads, token, products }) 
     finally { setPendingStatuses((current) => { const next = { ...current }; delete next[id]; return next; }); }
   }
 
-  async function createSalesOrderForQuotation(quotation) {
+  async function convertQuotationDocument(quotation, target) {
+    if (pendingConversions[quotation._id]) return;
+    setPendingConversions((current) => ({ ...current, [quotation._id]: true }));
     try {
-      const result = await api.createSalesOrder(token, { quotationId: quotation._id });
-      toast.success(result.alreadyExists ? "Sales order already exists for this quotation." : "Sales order created.");
-      navigate(`/sales-orders?highlight=${result.order._id}`);
+      let result;
+      if (target === 'salesOrder') {
+        result = await api.createSalesOrder(token, { quotationId: quotation._id });
+        commitQuotations((current) => current.map((item) => String(item._id) === String(quotation._id)
+          ? { ...item, conversionStage: item.invoiceId ? 'invoice' : item.proformaInvoiceId ? 'proforma' : 'salesOrder', salesOrderId: result.order._id }
+          : item));
+      } else if (target === 'proforma') {
+        result = await api.createBillingDocument(token, 'proformaInvoices', { quotationId: quotation._id });
+        commitQuotations((current) => current.map((item) => String(item._id) === String(quotation._id)
+          ? { ...item, conversionStage: item.invoiceId ? 'invoice' : 'proforma', proformaInvoiceId: result.order._id }
+          : item));
+      } else if (target === 'invoice') {
+        result = await api.createBillingDocument(token, 'invoices', { quotationId: quotation._id });
+        commitQuotations((current) => current.map((item) => String(item._id) === String(quotation._id)
+          ? { ...item, conversionStage: 'invoice', invoiceId: result.order._id }
+          : item));
+      }
+      toast.success(result?.alreadyExists ? `${target === 'salesOrder' ? 'Sales order' : target === 'proforma' ? 'Proforma invoice' : 'Invoice'} already exists.` : `${target === 'salesOrder' ? 'Sales order' : target === 'proforma' ? 'Proforma invoice' : 'Invoice'} created.`);
     } catch (error) { toast.error(error.message); }
+    finally { setPendingConversions((current) => { const next = { ...current }; delete next[quotation._id]; return next; }); }
   }
 
   async function productsForQuotation(quotation) {
@@ -557,9 +576,13 @@ function QuotationsPanel({ quotations, setQuotations, leads, token, products }) 
       </div>
       <div className="quotation-table-wrap" ref={tableWrapRef}>
         <table className="quotation-table">
-          <thead><tr><th scope="col">S.No.</th><th>Quotation</th><th className="quotation-company-column">Company</th><th>Quotation date</th>{showMargin && <><th>Minimum price</th><th>Margin %</th></>}<th>Amount</th><th className="quotation-status-column">Status</th><th>Contact</th><th>Created by</th><th className="actions-heading">Actions</th></tr></thead>
+          <thead><tr><th scope="col">S.No.</th><th>Quotation</th><th className="quotation-company-column">Company</th><th>Quotation date</th>{showMargin && <><th>Minimum price</th><th>Margin %</th></>}<th>Amount</th><th className="quotation-status-column">Status</th><th>Contact</th><th>Created by</th><th>Convert To</th><th className="actions-heading">Actions</th></tr></thead>
           <tbody>
-            {visibleQuotationGroups.length ? visibleQuotationGroups.map((group, index) => { const quotation = group.latest; return (
+            {visibleQuotationGroups.length ? visibleQuotationGroups.map((group, index) => { const quotation = group.latest; const conversionStage = quotation.conversionStage || 'quotation'; const conversionOptions = [
+              ...(canCreateSalesOrder || quotation.salesOrderId ? [{ value: 'salesOrder', label: quotation.salesOrderId ? 'Sales Order (created)' : 'Sales Order' }] : []),
+              ...(canCreateProformaInvoice || quotation.proformaInvoiceId ? [{ value: 'proforma', label: quotation.proformaInvoiceId ? 'Proforma Invoice (created)' : 'Proforma Invoice' }] : []),
+              ...(canCreateInvoice || quotation.invoiceId ? [{ value: 'invoice', label: quotation.invoiceId ? 'Invoice (created)' : 'Invoice' }] : []),
+            ]; const currentConversion = conversionStage === 'quotation' ? undefined : conversionStage; const conversionDisabled = quotation.status !== 'Accepted' || Boolean(pendingConversions[quotation._id]) || !conversionOptions.length; return (
               <tr className="quotation-row" key={group.rootId} data-record-id={group.rootId} onClick={() => setDialog({ mode: "history", group })}>
                 <td>{index + 1}</td><td><div className="quotation-table-meta"><span className="quotation-table-number">{quotationNumber(quotation)}</span>{Number(quotation.revisionNumber) > 0 ? <span className="quotation-revision-badge">Revised</span> : <span className="quotation-original-badge">Original</span>}</div></td>
                 <td className="quotation-company-column"><strong>{quotation.company || "No company"}</strong><small>{quotation.contactName || "No person selected"}</small>{quotation.items?.length ? <Tooltip placement="topLeft" overlayClassName="quotation-list-tooltip" title={<QuotationListTooltip heading="Products" rows={quotation.items.map((item) => `${quotationItemValue(item, productById)} × ${item.quantity}`)} />}><div className="quotation-table-products"><small>{quotationProductsText(quotation, productById)}</small></div></Tooltip> : <small>No products</small>}</td>
@@ -567,9 +590,10 @@ function QuotationsPanel({ quotations, setQuotations, leads, token, products }) 
                 {showMargin && <><td className="quotation-amount-cell"><strong>Rs. {quotationConvertedAmount(quotation, productById).toLocaleString("en-IN", { maximumFractionDigits: 0 })}</strong></td><td className="quotation-margin-cell">{quotation.items?.length ? <Tooltip placement="top" overlayClassName="quotation-list-tooltip" title={<QuotationListTooltip heading="Product margins" rows={quotation.items.map((item) => `${quotationItemValue(item, productById)}: ${Number(productById.get(String(item.productId))?.marginPercent || 0).toLocaleString("en-IN")}%`)} />}><small>{quotationMarginsText(quotation, productById)}</small></Tooltip> : <span>—</span>}</td></>}<td className="quotation-amount-cell"><strong>Rs. {Number(quotation.amount || 0).toLocaleString("en-IN", { maximumFractionDigits: 0 })}</strong>{Number(quotation.generalDiscountPercent) > 0 && <small>{formatPercent(quotation.generalDiscountPercent)}% general discount</small>}</td>
                 <td className="quotation-status-column"><div className="quotation-table-status" onClick={(event) => event.stopPropagation()}><LeadDropdown value={pendingStatuses[quotation._id] || quotation.status} options={quotationStatuses} onChange={(status) => updateStatus(quotation, status)} disabled={!canEdit || Boolean(pendingStatuses[quotation._id])} loading={Boolean(pendingStatuses[quotation._id])} ariaLabel={`Status for ${quotation.company || "quotation"}`} /></div></td>
                 <td><div className="quotation-contact"><span className={!quotation.email ? "is-empty" : ""}><Mail size={14} />{quotation.email || "No email"}</span><span className={!quotation.phone ? "is-empty" : ""}><Phone size={14} /><PhoneLink phone={quotation.phone} /></span></div></td><td>{quotation.createdByName || "You"}</td>
+                <td onClick={(event) => event.stopPropagation()}><Select className="quotation-convert-select" value={currentConversion} placeholder={quotation.status === 'Accepted' ? 'Convert to…' : 'Accept first'} options={conversionOptions} disabled={conversionDisabled} loading={Boolean(pendingConversions[quotation._id])} aria-label={`Convert ${quotation.company || 'quotation'} to next document`} onChange={(target) => convertQuotationDocument(quotation, target)} /></td>
                 <td><div className="table-actions" onClick={(event) => event.stopPropagation()}>{(canEdit || quotation.notes) && <button className="icon-action quotation-notes" type="button" title={quotation.notes ? "View or edit internal notes" : "Add internal notes"} aria-label={`Manage internal notes for ${quotation.company || "quotation"}`} onClick={() => setDialog({ mode: "notes", quotation, notes: quotation.notes || "" })}><StickyNote size={16} /></button>}<button className="icon-action download" type="button" title="Download quotation PDF" aria-label={`Download quotation for ${quotation.company || "company"}`} disabled={Boolean(pendingDownloads[quotation._id])} onClick={() => downloadPdf(quotation)}><Download size={16} /></button>{canDelete && <button className="icon-action delete" type="button" title="Delete latest quotation" onClick={() => setDialog({ mode: "delete", quotation })}><Trash2 size={16} /></button>}<Dropdown placement="bottomRight" trigger={["click"]} overlayClassName="quotation-action-dropdown" menu={{ items: quotationActionItems(quotation), onClick: ({ key, domEvent }) => { domEvent.stopPropagation(); handleQuotationAction(key, quotation); } }}><button className="icon-action quotation-menu" type="button" title="Preview or manage quotation" aria-label={`Open actions for ${quotation.company || "quotation"}`} aria-haspopup="menu"><MoreHorizontal size={18} /></button></Dropdown></div></td>
               </tr>
-            ); }) : <tr><td className="empty-table" colSpan={showMargin ? 10 : 8}>No quotations found for this filter.</td></tr>}
+            ); }) : <tr><td className="empty-table" colSpan={showMargin ? 12 : 10}>No quotations found for this filter.</td></tr>}
           </tbody>
         </table>
         <div ref={loadMoreRef} className="infinite-scroll-status" aria-live="polite">{searching && page > 1 ? <><LoaderCircle size={15} />Loading more quotations…</> : <span>{quotations.length} of {pagination.total || 0} quotations</span>}</div>

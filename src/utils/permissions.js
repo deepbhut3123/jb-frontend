@@ -3,6 +3,8 @@ export const PERMISSION_MODULES = [
   { key: 'leads', label: 'Leads', actions: ['menu', 'view', 'viewAll', 'create', 'edit', 'delete'] },
   { key: 'quotations', label: 'Quotations', actions: ['menu', 'view', 'viewAll', 'create', 'edit', 'delete'] },
   { key: 'salesOrders', label: 'Sales Orders', actions: ['menu', 'view', 'viewAll', 'create', 'edit', 'delete'] },
+  { key: 'invoices', label: 'Invoices', actions: ['menu', 'view', 'viewAll', 'create', 'edit', 'delete'] },
+  { key: 'proformaInvoices', label: 'Proforma Invoices', actions: ['menu', 'view', 'viewAll', 'create', 'edit', 'delete'] },
   { key: 'reports', label: 'Reports', actions: ['menu', 'view'] },
   { key: 'products', label: 'Products', actions: ['menu', 'view', 'create', 'edit', 'delete'] },
   { key: 'categories', label: 'Categories', actions: ['menu', 'view', 'create', 'edit', 'delete'] },
@@ -32,4 +34,8 @@ export function canView(user, section) {
   const permissions = Array.isArray(user?.permissions) ? user.permissions : [...legacyUserPermissions];
   const usesExplicitMenuPermissions = permissions.some((permission) => permission.endsWith('.menu'));
   return usesExplicitMenuPermissions ? permissions.includes(`${section}.menu`) : permissions.includes(`${section}.view`);
+}
+
+export function canOpenSettings(user) {
+  return canView(user, 'settings') || canView(user, 'followups');
 }

@@ -12,6 +12,8 @@ const moduleRequests = {
   categories: ['api/categories'],
   quotations: ['api/quotations', 'api/products'],
   salesOrders: ['api/sales-orders'],
+  invoices: ['api/invoices'],
+  proformaInvoices: ['api/proforma-invoices'],
   settings: ['api/pricing-settings', 'api/smtp-settings'],
   customers: ['api/leads'],
   reports: ['api/reports/catalog'],

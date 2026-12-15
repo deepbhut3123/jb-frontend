@@ -200,13 +200,13 @@ async function svgPngData(url, width = 480, height = 160, tint = "") {
   }
 }
 
-function addPageFooter(doc, contactIcons, quotation) {
+function addPageFooter(doc, contactIcons, quotation, startPage = 1) {
   const currentUser = getSession()?.user;
   const isCreator = String(quotation.createdBy || "") === String(currentUser?.id || "");
   const creatorPhone = footerPhone(quotation.createdByPhone || (isCreator ? currentUser?.phone : ""));
   const creatorEmail = quotation.createdByEmail || (isCreator ? currentUser?.email : "") || COMPANY.email;
   const pages = doc.getNumberOfPages();
-  for (let page = 1; page <= pages; page += 1) {
+  for (let page = startPage; page <= pages; page += 1) {
     doc.setPage(page);
     doc.setFillColor(...BLUE);
     doc.roundedRect(10, 284.5, 190, 9.5, 1.2, 1.2, "F");
@@ -222,10 +222,14 @@ function addPageFooter(doc, contactIcons, quotation) {
   }
 }
 
-export async function createQuotationPdf({ quotation, lead, products = [], bankDetails }) {
-  if (!bankDetails) throw new Error('Bank details could not be loaded. Please try again.');
-  const doc = new jsPDF({ orientation: "portrait", unit: "mm", format: "a4" });
-  doc.setProperties({ title: `Quotation ${quotationNumber(quotation)}`, subject: `Quotation for ${quotation.company || "company"}`, author: COMPANY.name });
+async function renderDocumentPdf(doc, { quotation, lead, products = [], bankDetails, documentType = 'quotation', showAmounts = true }) {
+  const isSalesOrder = documentType !== 'quotation';
+  const documentLabel = { 'sales-order': 'Sales Order', invoice: 'Invoice', proforma: 'Proforma Invoice' }[documentType] || 'Quotation';
+  if (!bankDetails && !isSalesOrder) throw new Error('Bank details could not be loaded. Please try again.');
+  const startPage = doc.getNumberOfPages();
+  const documentNumber = isSalesOrder ? quotation.orderNumber || documentLabel : quotationNumber(quotation);
+  const documentDate = isSalesOrder ? quotation.orderDate || quotation.createdAt : quotation.quotationDate || quotation.createdAt;
+  doc.setProperties({ title: `${documentLabel} ${documentNumber}`, subject: `${documentLabel} for ${quotation.company || "company"}`, author: COMPANY.name });
   const svgAssets = await Promise.all([
     ...[locationIconUrl, phoneIconUrl, emailIconUrl, webIconUrl].map((url) => svgPngData(url, 128, 128, "#f4660f").catch(() => null)),
   ]);
@@ -288,7 +292,7 @@ export async function createQuotationPdf({ quotation, lead, products = [], bankD
   doc.setTextColor(255, 255, 255);
   doc.setFont("helvetica", "bold");
   doc.setFontSize(15);
-  doc.text("QUOTATION", 195, 38.3, { align: "right" });
+  doc.text(documentLabel.toUpperCase(), 195, 38.3, { align: "right" });
   doc.setTextColor(...TEXT);
   doc.setFontSize(9);
   doc.setFont("helvetica", "bold");
@@ -302,18 +306,18 @@ export async function createQuotationPdf({ quotation, lead, products = [], bankD
   field(doc, "Contact No.", quotation.phone, 10, contactStartY + 6, 47, 60, 8);
   field(doc, "Email", quotation.email, 10, contactStartY + 12, 47, 60, 8);
 
-  const validUntil = new Date(quotation.quotationDate || quotation.createdAt || Date.now());
+  const validUntil = new Date(documentDate || Date.now());
   validUntil.setDate(validUntil.getDate() + 15);
-  field(doc, "Quotation No.", quotationNumber(quotation), 120, 47.8, 152, 43, 8);
-  field(doc, "Date", dateText(quotation.quotationDate || quotation.createdAt), 120, 52.4, 152, 43, 8);
-  field(doc, "Valid Until", dateText(validUntil), 120, 57, 152, 43, 8);
+  field(doc, isSalesOrder ? documentType === 'proforma' ? 'Proforma No.' : documentType === 'invoice' ? 'Invoice No.' : 'Order No.' : "Quotation No.", documentNumber, 120, 47.8, 152, 43, 8);
+  field(doc, "Date", dateText(documentDate), 120, 52.4, 152, 43, 8);
+  field(doc, isSalesOrder ? "Status" : "Valid Until", isSalesOrder ? quotation.status || '-' : dateText(validUntil), 120, 57, 152, 43, 8);
   field(doc, "Kind Attn.", quotation.contactName || "-", 120, 66, 152, 43, 8);
-  field(doc, "Subject", "Quotation for Linear Motion Products", 120, 71, 152, 43, 8);
+  field(doc, "Subject", isSalesOrder ? `${documentLabel} for Products` : "Quotation for Linear Motion Products", 120, 71, 152, 43, 8);
   doc.setTextColor(...TEXT);
   doc.setFont("helvetica", "normal");
   doc.setFontSize(7.5);
   doc.text("Dear Sir/Madam,", 120, 79);
-  doc.text("Thank you for your enquiry. We are pleased to submit our best offer for the following items.", 120, 83, { maxWidth: 75, lineHeightFactor: 1.12 });
+  doc.text(isSalesOrder ? `Please find the following items in this ${documentLabel.toLowerCase()}.` : "Thank you for your enquiry. We are pleased to submit our best offer for the following items.", 120, 83, { maxWidth: 75, lineHeightFactor: 1.12 });
 
   const productForItem = quotationProductLookup(products);
   const quotationItems = quotation.items || [];
@@ -330,7 +334,7 @@ export async function createQuotationPdf({ quotation, lead, products = [], bankD
     const taxableLineAmount = lineAmount * generalDiscountFactor;
     return total + taxableLineAmount * Number(item.taxRate || 0) / 100;
   }, 0);
-  const taxAmount = Number((productTaxAmount + freightPacking * 0.18).toFixed(2));
+  const taxAmount = isSalesOrder ? 0 : Number((productTaxAmount + freightPacking * 0.18).toFixed(2));
   const taxableAmount = Number(quotation.amount || 0);
   const grandTotal = Number((taxableAmount + taxAmount).toFixed(2));
   const rows = quotationItems.map((item, index) => {
@@ -340,26 +344,27 @@ export async function createQuotationPdf({ quotation, lead, products = [], bankD
     const quantity = Number(item.quantity || 0);
     const lineAmount = Number(item.lineTotal ?? (quantity * Number(item.unitPrice || 0)));
     const effectiveRate = quantity > 0 ? lineAmount / quantity : Number(item.unitPrice || 0);
-    return [
+    const cells = [
       index + 1,
       modelCode || "-",
       product?.brand || "-",
       description,
       money(quantity).replace(/\.00$/, ""),
       quotationItemUnit(item, product),
-      money(effectiveRate),
-      money(lineAmount),
     ];
+    return showAmounts ? [...cells, money(effectiveRate), money(lineAmount)] : cells;
   });
   autoTable(doc, {
     startY: detailsBottomY + 3,
-    head: [["SR", "Model code", "Brand", "Description", "Qty", "Unit", "Rate", "Amount"]],
+    head: [["SR", "Model code", "Brand", "Description", "Qty", "Unit", ...(showAmounts ? ["Rate", "Amount"] : [])]],
     body: rows,
     margin: { left: 10, right: 10, bottom: 14 },
     theme: "grid",
     styles: { font: "helvetica", fontSize: 7, textColor: TEXT, lineColor: [204, 216, 227], lineWidth: 0.2, cellPadding: 1.5, valign: "middle" },
     headStyles: { fillColor: BLUE, textColor: [255, 255, 255], fontStyle: "bold", halign: "center" },
-    columnStyles: { 0: { cellWidth: 9, halign: "center" }, 1: { cellWidth: 25 }, 2: { cellWidth: 20 }, 3: { cellWidth: 52 }, 4: { cellWidth: 11, halign: "center" }, 5: { cellWidth: 14, halign: "center" }, 6: { cellWidth: 27, halign: "right" }, 7: { cellWidth: 32, halign: "right" } },
+    columnStyles: showAmounts
+      ? { 0: { cellWidth: 9, halign: "center" }, 1: { cellWidth: 25 }, 2: { cellWidth: 20 }, 3: { cellWidth: 52 }, 4: { cellWidth: 11, halign: "center" }, 5: { cellWidth: 14, halign: "center" }, 6: { cellWidth: 27, halign: "right" }, 7: { cellWidth: 32, halign: "right" } }
+      : { 0: { cellWidth: 10, halign: "center" }, 1: { cellWidth: 29 }, 2: { cellWidth: 22 }, 3: { cellWidth: 88 }, 4: { cellWidth: 16, halign: "center" }, 5: { cellWidth: 25, halign: "center" } },
     didParseCell(data) {
       if (data.section === "body" && data.column.index === 3 && productImages[data.row.index]) {
         data.cell.styles.cellPadding = { top: 1.5, right: 1.5, bottom: 1.5, left: 13 };
@@ -410,7 +415,18 @@ export async function createQuotationPdf({ quotation, lead, products = [], bankD
   if (y > 215) { doc.addPage(); y = 14; }
   sectionTitle(doc, "Terms & Conditions", 10, y, 108);
   sectionTitle(doc, "Commercial Summary", 122, y, 78);
-  const terms = [
+  const terms = isSalesOrder ? [
+    ["Prices", "INR, as recorded in this sales order"],
+    ["GST", "As applicable to the listed items"],
+    ["Payment Terms", "As mutually agreed"],
+    ["Delivery", "As mutually agreed"],
+    ["Freight", "As recorded in this order"],
+    ["Packing & Forwarding", "As recorded in this order"],
+    ["Document Status", quotation.status || "Pending"],
+    ["Warranty", "As per manufacturer standard policy"],
+    ["Availability", "Subject to stock availability"],
+    ["Jurisdiction", "Ahmedabad, Gujarat"],
+  ] : [
     ["Prices", "INR, exclusive of GST (unless otherwise mentioned)"],
     ["GST", "Extra as applicable (currently 18%)"],
     ["Payment Terms", "Advance / As mutually agreed"],
@@ -433,16 +449,31 @@ export async function createQuotationPdf({ quotation, lead, products = [], bankD
     alternateRowStyles: { fillColor: [238, 243, 248] },
   });
   const termsBottom = doc.lastAutoTable.finalY;
+  const summaryRows = showAmounts && isSalesOrder ? [
+    ["Basic Amount", "Rs.", money(productsAmount)],
+    ["Freight / Packing", "Rs.", money(freightPacking)],
+    ["GST", ":", "As applicable"],
+    ["Document Amount", "Rs.", money(taxableAmount)],
+    ["Status", ":", quotation.status || '-'],
+    ["Grand Total", "Rs.", wholeRupees(grandTotal)],
+  ] : showAmounts ? [
+    ["Basic Amount", "Rs.", money(productsAmount)],
+    ["Freight / Packing", "Rs.", money(freightPacking)],
+    ["Discount", "Rs.", `- ${money(generalDiscountAmount)}`],
+    ["Taxable Amount", "Rs.", money(taxableAmount)],
+    ["GST", "Rs.", money(taxAmount)],
+    ["Grand Total", "Rs.", wholeRupees(grandTotal)],
+  ] : [
+    ["Order No.", ":", documentNumber],
+    ["Date", ":", dateText(documentDate)],
+    ["Status", ":", quotation.status || '-'],
+    ["Products", ":", String(quotationItems.length)],
+    ["Contact", ":", quotation.contactName || '-'],
+    ["Source", ":", quotation.source || '-'],
+  ];
   autoTable(doc, {
     startY: y + 7,
-    body: [
-      ["Basic Amount", "Rs.", money(productsAmount)],
-      ["Freight / Packing", "Rs.", money(freightPacking)],
-      ["Discount", "Rs.", `- ${money(generalDiscountAmount)}`],
-      ["Taxable Amount", "Rs.", money(taxableAmount)],
-      ["GST", "Rs.", money(taxAmount)],
-      ["Grand Total", "Rs.", wholeRupees(grandTotal)],
-    ],
+    body: summaryRows,
     margin: { left: 122 },
     tableWidth: 78,
     theme: "grid",
@@ -462,10 +493,13 @@ export async function createQuotationPdf({ quotation, lead, products = [], bankD
   doc.setTextColor(...TEXT);
   doc.setFont("helvetica", "bold");
   doc.setFontSize(7.5);
-  doc.text("Amount in Words:", 125, wordsY);
-  doc.text(`Rupees ${numberToWords(grandTotal)} Only.`, 125, wordsY + 5, { maxWidth: 71, lineHeightFactor: 1.15 });
+  doc.text(showAmounts ? "Amount in Words:" : `${documentLabel} Reference:`, 125, wordsY);
+  doc.text(showAmounts ? `Rupees ${numberToWords(grandTotal)} Only.` : documentNumber, 125, wordsY + 5, { maxWidth: 71, lineHeightFactor: 1.15 });
 
-  const bankRows = [["Account Name", bankDetails.accountName], ["Bank Name", bankDetails.bankName], ["Account Number", bankDetails.accountNumber], ["IFSC Code", bankDetails.ifsc], ["Branch", bankDetails.branch], ["UPI ID", bankDetails.upiId]];
+  const showBank = Boolean(bankDetails?.upiId && showAmounts);
+  const bankRows = showBank
+    ? [["Account Name", bankDetails.accountName], ["Bank Name", bankDetails.bankName], ["Account Number", bankDetails.accountNumber], ["IFSC Code", bankDetails.ifsc], ["Branch", bankDetails.branch], ["UPI ID", bankDetails.upiId]]
+    : [["Company", COMPANY.name], ["Address", COMPANY.address], ["Phone", COMPANY.phone], ["Email", COMPANY.email], ["Website", COMPANY.website]];
   doc.setFont("helvetica", "normal");
   doc.setFontSize(7.5);
   const wrappedBankRows = bankRows.map(([label, value]) => ({ label, lines: doc.splitTextToSize(`:   ${value}`, 65) }));
@@ -477,8 +511,8 @@ export async function createQuotationPdf({ quotation, lead, products = [], bankD
   doc.setLineWidth(0.25);
   doc.roundedRect(10, y, 108, bankBoxHeight, 1.2, 1.2, "S");
   doc.roundedRect(122, y, 78, 38, 1.2, 1.2, "S");
-  sectionTitle(doc, "Bank Details", 10, y, 108, BLUE);
-  sectionTitle(doc, "Scan to Pay", 122, y, 78, BLUE);
+  sectionTitle(doc, showBank ? "Bank Details" : "Company Details", 10, y, 108, BLUE);
+  sectionTitle(doc, showBank ? "Scan to Pay" : "Order Details", 122, y, 78, BLUE);
   doc.setTextColor(...TEXT);
   doc.setFontSize(7.5);
   let bankRowY = y + 11.5;
@@ -487,22 +521,24 @@ export async function createQuotationPdf({ quotation, lead, products = [], bankD
     doc.setFont("helvetica", "normal"); doc.text(lines, 48, bankRowY, { lineHeightFactor: 1.15 });
     bankRowY += bankRowHeights[index];
   });
-  try {
-    const upi = `upi://pay?pa=${encodeURIComponent(bankDetails.upiId)}&pn=${encodeURIComponent(bankDetails.accountName)}&am=${grandTotal.toFixed(2)}&cu=INR`;
-    doc.addImage(await QRCode.toDataURL(upi, { width: 280, margin: 1, errorCorrectionLevel: "M" }), "PNG", 127, y + 8.5, 26, 26, undefined, "FAST");
-  } catch { /* Payment information remains available even if QR rendering is unavailable. */ }
+  if (showBank) {
+    try {
+      const upi = `upi://pay?pa=${encodeURIComponent(bankDetails.upiId)}&pn=${encodeURIComponent(bankDetails.accountName)}&am=${grandTotal.toFixed(2)}&cu=INR`;
+      doc.addImage(await QRCode.toDataURL(upi, { width: 280, margin: 1, errorCorrectionLevel: "M" }), "PNG", 127, y + 8.5, 26, 26, undefined, "FAST");
+    } catch { /* Payment information remains available even if QR rendering is unavailable. */ }
+  }
   doc.setDrawColor(184, 196, 208);
   doc.setLineWidth(0.35);
   doc.line(157, y + 8, 157, y + 35);
   doc.setTextColor(...TEXT);
   doc.setFont("helvetica", "normal");
   doc.setFontSize(8.2);
-  doc.text("Scan the QR code to", 161, y + 13);
-  doc.text("make payment via UPI", 161, y + 17.5);
+  doc.text(showBank ? "Scan the QR code to" : documentLabel, 161, y + 13);
+  doc.text(showBank ? "make payment via UPI" : "reference details", 161, y + 17.5);
   doc.setTextColor(...BLUE);
   doc.setFont("helvetica", "bold");
   doc.setFontSize(7);
-  doc.text(`UPI ID: ${bankDetails.upiId}`, 178.5, y + 27, { align: "center", maxWidth: 39 });
+  doc.text(showBank ? `UPI ID: ${bankDetails.upiId}` : documentNumber, 178.5, y + 27, { align: "center", maxWidth: 39 });
 
   const signatureY = y + bankBoxHeight + 4;
   doc.setFont("helvetica", "bold");
@@ -518,7 +554,21 @@ export async function createQuotationPdf({ quotation, lead, products = [], bankD
   doc.setFontSize(7.1);
   doc.text(["Thank you for your business.", "We look forward to a long and mutually beneficial association."], 122, signatureY + 8, { maxWidth: 78, lineHeightFactor: 1.25 });
 
-  addPageFooter(doc, { location: locationIcon, phone: phoneIcon, email: emailIcon, web: webIcon }, quotation);
+  addPageFooter(doc, { location: locationIcon, phone: phoneIcon, email: emailIcon, web: webIcon }, quotation, startPage);
+  return doc;
+}
+
+export async function createQuotationPdf(options) {
+  const doc = new jsPDF({ orientation: "portrait", unit: "mm", format: "a4" });
+  return renderDocumentPdf(doc, options);
+}
+
+export async function createSalesOrdersPdf(orders, options = {}) {
+  const doc = new jsPDF({ orientation: "portrait", unit: "mm", format: "a4" });
+  for (const [index, order] of orders.entries()) {
+    if (index > 0) doc.addPage();
+    await renderDocumentPdf(doc, { ...options, quotation: order, lead: order.leadAddress, documentType: options.documentType || 'sales-order' });
+  }
   return doc;
 }
 

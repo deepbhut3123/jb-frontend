@@ -29,18 +29,25 @@ async function saveWorkbook(workbook, filename) {
   window.setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
-export async function downloadSalesOrderExcel(order, includeAmounts) {
+const exportNames = {
+  'sales-order': { singular: 'Order', plural: 'Sales Orders', prefix: 'sales-orders' },
+  invoice: { singular: 'Invoice', plural: 'Invoices', prefix: 'invoices' },
+  proforma: { singular: 'Proforma Invoice', plural: 'Proforma Invoices', prefix: 'proforma-invoices' },
+};
+
+export async function downloadSalesOrderExcel(order, includeAmounts, documentType = 'sales-order') {
+  const names = exportNames[documentType] || exportNames['sales-order'];
   const { default: ExcelJS } = await import('exceljs');
   const workbook = new ExcelJS.Workbook();
   workbook.creator = 'JB Corporation';
   const details = [
-    ['Order number', order.orderNumber], ['Order date', orderDate(order)], ['Status', order.status],
+    [`${names.singular} number`, order.orderNumber], [`${names.singular} date`, orderDate(order)], ['Status', order.status],
     ['Customer', order.company], ['Contact', order.contactName], ['Email', order.email], ['Phone', order.phone],
     ['Address', order.address], ['Source', order.source],
     ...(includeAmounts ? [['Subtotal', Number(order.subtotal || 0)], ['Freight / packing', Number(order.freightPacking || 0)], ['Total', Number(order.amount || 0)]] : []),
     ['Notes', order.notes],
   ];
-  const summary = addSheet(workbook, 'Order', ['Field', 'Value'], [24, 65]);
+  const summary = addSheet(workbook, names.singular, ['Field', 'Value'], [24, 65]);
   details.forEach((entry) => summary.addRow(entry));
   summary.getCell('B3').numFmt = 'dd/mm/yyyy';
   if (includeAmounts) ['B11', 'B12', 'B13'].forEach((cell) => { summary.getCell(cell).numFmt = '#,##0.00'; });
@@ -55,13 +62,14 @@ export async function downloadSalesOrderExcel(order, includeAmounts) {
   await saveWorkbook(workbook, `${order.orderNumber || 'sales-order'}.xlsx`);
 }
 
-export async function downloadSalesOrdersExcel(orders, { dateFrom, dateTo, includeAmounts }) {
+export async function downloadSalesOrdersExcel(orders, { dateFrom, dateTo, includeAmounts, documentType = 'sales-order' }) {
+  const names = exportNames[documentType] || exportNames['sales-order'];
   const { default: ExcelJS } = await import('exceljs');
   const workbook = new ExcelJS.Workbook();
   workbook.creator = 'JB Corporation';
-  const labels = ['Order number', 'Order date', 'Status', 'Customer', 'Contact', 'Email', 'Phone', 'Address', 'Source', 'Product code', 'Product', 'Description', 'Quantity', 'Unit', ...(includeAmounts ? ['Rate', 'GST %', 'Line amount', 'Subtotal', 'Freight / packing', 'Total'] : []), 'Notes'];
+  const labels = [`${names.singular} number`, `${names.singular} date`, 'Status', 'Customer', 'Contact', 'Email', 'Phone', 'Address', 'Source', 'Product code', 'Product', 'Description', 'Quantity', 'Unit', ...(includeAmounts ? ['Rate', 'GST %', 'Line amount', 'Subtotal', 'Freight / packing', 'Total'] : []), 'Notes'];
   const widths = [22, 16, 15, 30, 24, 32, 18, 45, 24, 20, 28, 45, 14, 12, ...(includeAmounts ? [16, 12, 18, 18, 20, 18] : []), 45];
-  const sheet = addSheet(workbook, 'Sales Orders', labels, widths);
+  const sheet = addSheet(workbook, names.plural, labels, widths);
   orders.forEach((order) => {
     (order.items?.length ? order.items : [null]).forEach((item) => sheet.addRow([
       order.orderNumber, orderDate(order), order.status, order.company, order.contactName, order.email, order.phone, order.address, order.source,
@@ -73,5 +81,5 @@ export async function downloadSalesOrdersExcel(orders, { dateFrom, dateTo, inclu
   sheet.getColumn(2).numFmt = 'dd/mm/yyyy';
   if (includeAmounts) [15, 17, 18, 19, 20].forEach((column) => { sheet.getColumn(column).numFmt = '#,##0.00'; });
   sheet.autoFilter = { from: 'A1', to: sheet.getCell(1, sheet.columnCount).address };
-  await saveWorkbook(workbook, `sales-orders-${dateFrom || 'all'}-to-${dateTo || 'all'}.xlsx`);
+  await saveWorkbook(workbook, `${names.prefix}-${dateFrom || 'all'}-to-${dateTo || 'all'}.xlsx`);
 }

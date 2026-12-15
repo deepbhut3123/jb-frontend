@@ -4,7 +4,7 @@ import ExportLeadsButton from './components/ExportLeadsButton.jsx';
 import CrmWorkspace from './features/crm/CrmWorkspace.jsx';
 import { getSession } from './services/api.js';
 import { navigate } from './utils/navigation.js';
-import { canView, isAdministrator } from './utils/permissions.js';
+import { canOpenSettings, canView, isAdministrator } from './utils/permissions.js';
 
 const protectedRoutes = {
   '/dashboard': { section: 'dashboard' },
@@ -15,6 +15,8 @@ const protectedRoutes = {
   '/categories': { section: 'categories' },
   '/quotations': { section: 'quotations' },
   '/sales-orders': { section: 'salesOrders', path: '/sales-orders' },
+  '/invoices': { section: 'invoices', path: '/invoices' },
+  '/proforma-invoices': { section: 'proformaInvoices', path: '/proforma-invoices' },
   '/reports': { section: 'reports' },
   '/whatsapp': { section: 'whatsapp' },
   '/followups': { section: 'followups' },
@@ -33,7 +35,7 @@ function App() {
   if (route) {
     const session = getSession();
     if (!session) return <RedirectToLogin />;
-    if ((route.adminOnly && !isAdministrator(session.user)) || (!route.adminOnly && !canView(session.user, route.section))) return <RedirectToAllowedPage user={session.user} />;
+    if ((route.adminOnly && !isAdministrator(session.user)) || (!route.adminOnly && !(route.section === 'settings' ? canOpenSettings(session.user) : canView(session.user, route.section)))) return <RedirectToAllowedPage user={session.user} />;
     return <><ExportLeadsButton section={route.section} selectedLeadIds={selectedLeadIds} setSelectedLeadIds={setSelectedLeadIds} /><CrmWorkspace section={route.section} selectedLeadIds={selectedLeadIds} setSelectedLeadIds={setSelectedLeadIds} /></>;
   }
   if (path === '/register') return <AuthPage mode="register" />;
@@ -44,7 +46,7 @@ function App() {
 function RedirectToLogin() { useEffect(() => navigate('/login'), []); return null; }
 function RedirectToAllowedPage({ user }) {
   useEffect(() => {
-    const firstAllowed = Object.values(protectedRoutes).find((item) => !item.adminOnly && canView(user, item.section));
+    const firstAllowed = Object.values(protectedRoutes).find((item) => !item.adminOnly && item.section !== 'followups' && (item.section === 'settings' ? canOpenSettings(user) : canView(user, item.section)));
     navigate(firstAllowed ? firstAllowed.path || `/${firstAllowed.section}` : '/profile');
   }, [user]);
   return null;
