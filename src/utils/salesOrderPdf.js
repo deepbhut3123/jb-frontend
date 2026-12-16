@@ -1,7 +1,6 @@
 import { api } from '../services/api.js';
 import { createQuotationPdf, createSalesOrdersPdf } from './quotationPdf.js';
-
-const safeName = (value) => String(value || 'sales-order').replace(/[^a-z0-9-]+/gi, '-').replace(/^-|-$/g, '') || 'sales-order';
+import { salesDocumentBaseName } from './salesDocumentFilename.js';
 
 function documentOrder(order) {
   return {
@@ -31,7 +30,7 @@ export async function downloadSalesOrderPdf(order, includeAmounts, token, docume
   const mapped = documentOrder(order);
   const assets = await pdfAssets([order], token, includeAmounts);
   const doc = await createQuotationPdf({ quotation: mapped, lead: mapped.leadAddress, documentType, showAmounts: includeAmounts, ...assets });
-  doc.save(`${safeName(order.orderNumber)}.pdf`);
+  doc.save(`${salesDocumentBaseName(order, documentType)}.pdf`);
 }
 
 export async function downloadSalesOrdersPdf(orders, { dateFrom, dateTo, includeAmounts, token, documentType = 'sales-order' }) {

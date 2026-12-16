@@ -11,7 +11,7 @@ import LoadingButton from '../../../components/LoadingButton.jsx';
 import { navigate } from '../../../utils/navigation.js';
 import { downloadSalesOrderExcel, downloadSalesOrdersExcel } from '../../../utils/salesOrderExport.js';
 
-const emptyItem = () => ({ productId: '', productCode: '', productName: '', description: '', unit: '', quantity: 1, unitPrice: '', taxRate: 0 });
+const emptyItem = () => ({ productId: '', productCode: '', productName: '', description: '', unit: '', quantity: 1, unitPrice: '', taxRate: 18, discountPercent: 0 });
 const emptyForm = () => ({ customerLeadId: '', contactPersonId: '', contactPersonKey: '', company: '', contactName: '', email: '', phone: '', address: '', orderDate: dayjs().format('YYYY-MM-DD'), status: 'Pending', freightPacking: 0, notes: '', items: [emptyItem()] });
 const currency = new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR', maximumFractionDigits: 2 });
 const orderStatuses = ['Pending', 'Processing', 'Completed', 'Cancelled'];
@@ -40,8 +40,18 @@ function exportDates(period, from, to) {
   return { dateFrom: today.subtract(Number(period === 'today' ? 1 : period) - 1, 'day').format('YYYY-MM-DD'), dateTo: today.format('YYYY-MM-DD') };
 }
 
-function orderTotal(form) {
-  return Number(form.items.reduce((sum, item) => sum + (Number(item.quantity) || 0) * (Number(item.unitPrice) || 0), 0) + (Number(form.freightPacking) || 0));
+function itemAmounts(item) {
+  const lineSubtotal = Number(((Number(item.quantity) || 0) * (Number(item.unitPrice) || 0)).toFixed(2));
+  const discountAmount = Number((lineSubtotal * (Number(item.discountPercent) || 0) / 100).toFixed(2));
+  return { lineSubtotal, discountAmount, lineTotal: Number((lineSubtotal - discountAmount).toFixed(2)) };
+}
+
+function orderTotals(form) {
+  const lines = form.items.map((item) => ({ ...itemAmounts(item), taxRate: Number(item.taxRate) || 0 }));
+  const subtotal = lines.reduce((sum, item) => sum + item.lineTotal, 0);
+  const freightPacking = Number(form.freightPacking) || 0;
+  const taxAmount = lines.reduce((sum, item) => sum + item.lineTotal * item.taxRate / 100, 0) + freightPacking * 0.18;
+  return { discountAmount: lines.reduce((sum, item) => sum + item.discountAmount, 0), taxable: subtotal + freightPacking, taxAmount: Number(taxAmount.toFixed(2)), amount: Number((subtotal + freightPacking + taxAmount).toFixed(2)) };
 }
 
 function SalesOrdersWorkspace({ token, documentKind = 'salesOrders' }) {
@@ -145,7 +155,7 @@ function SalesOrdersWorkspace({ token, documentKind = 'salesOrders' }) {
       company: order.company || '', contactName: order.contactName || '', email: order.email || '', phone: order.phone || '',
       address: order.address || '', orderDate: dayjs(order.orderDate || order.createdAt).format('YYYY-MM-DD'), status: order.status || 'Pending',
       freightPacking: order.freightPacking || 0, notes: order.notes || '',
-      items: order.items?.length ? order.items.map((item) => ({ ...item, quantity: item.quantity ?? 1, unitPrice: item.unitPrice ?? '' })) : [emptyItem()],
+      items: order.items?.length ? order.items.map((item) => ({ ...item, quantity: item.quantity ?? 1, unitPrice: item.unitPrice ?? '', taxRate: item.taxRate ?? 18, discountPercent: item.discountPercent ?? 0 })) : [emptyItem()],
     });
     setDialog({ mode: 'edit', order });
   }
@@ -164,7 +174,7 @@ function SalesOrdersWorkspace({ token, documentKind = 'salesOrders' }) {
   async function submitOrder(event) {
     event.preventDefault();
     if (isSalesOrder && dialog.mode === 'create' && !form.customerLeadId) return toast.error(`Select a company for this ${document.singular}.`);
-    if (form.items.some((item) => !String(item.productName || '').trim() || !Number.isFinite(Number(item.quantity)) || Number(item.quantity) <= 0 || item.unitPrice === '' || !Number.isFinite(Number(item.unitPrice)) || Number(item.unitPrice) < 0)) return toast.error('Enter a product, quantity, and valid rate for every item.');
+    if (form.items.some((item) => !String(item.productName || '').trim() || !Number.isFinite(Number(item.quantity)) || Number(item.quantity) <= 0 || item.unitPrice === '' || !Number.isFinite(Number(item.unitPrice)) || Number(item.unitPrice) < 0 || item.taxRate === '' || !Number.isFinite(Number(item.taxRate)) || Number(item.taxRate) < 0 || Number(item.taxRate) > 100 || item.discountPercent === '' || !Number.isFinite(Number(item.discountPercent)) || Number(item.discountPercent) < 0 || Number(item.discountPercent) > 100)) return toast.error('Enter a product, quantity, valid rate, GST percentage, and discount percentage for every item.');
     setSaving(true);
     try {
       const payload = { ...form, items: form.items.map((item) => ({ ...item, productName: item.productName.trim() })) };
@@ -206,14 +216,14 @@ function SalesOrdersWorkspace({ token, documentKind = 'salesOrders' }) {
   }
 
   function changeProduct(index, productName) {
-    updateItem(index, { productId: '', productCode: '', productName, description: '', unit: '', unitPrice: '', taxRate: 0 });
+    updateItem(index, { productId: '', productCode: '', productName, description: '', unit: '', unitPrice: '', taxRate: 18, discountPercent: 0 });
   }
 
   function selectProduct(index, productId) {
     const product = products.find((item) => String(item._id) === String(productId));
     if (!product) return;
     const code = product.partCode || product.code || product.name || 'Product';
-    updateItem(index, { productId: product._id, productCode: code, productName: code, description: product.description || product.name || '', unit: product.unit || '', unitPrice: Number(product.finalRate ?? product.mrp ?? product.salePrice ?? 0), taxRate: product.taxRate ?? 0 });
+    updateItem(index, { productId: product._id, productCode: code, productName: code, description: product.description || product.name || '', unit: product.unit || '', unitPrice: Number(product.finalRate ?? product.mrp ?? product.salePrice ?? 0), taxRate: product.taxRate ?? 18, discountPercent: 0 });
   }
 
   async function exportBulk(event, format = 'excel') {
@@ -259,9 +269,12 @@ function SalesOrdersWorkspace({ token, documentKind = 'salesOrders' }) {
       <label>{isSalesOrder ? "Order date" : `${document.title.slice(0, -1)} date`}<input type="date" required value={form.orderDate} onChange={(event) => setForm({ ...form, orderDate: event.target.value })} /></label>
       <label>Status<LeadDropdown value={form.status} options={orderStatuses} onChange={(status) => setForm({ ...form, status })} ariaLabel={`${document.title.slice(0, -1)} status`} /></label>
       <label className="full-field">Address<textarea maxLength={500} value={form.address} onChange={(event) => setForm({ ...form, address: event.target.value })} placeholder="Billing or delivery address" /></label>
-      <div className="full-field sales-order-items"><div className="sales-order-items-heading"><strong>Products *</strong></div><div className="sales-order-item-labels"><span>Product</span><span>Description</span><span>Qty</span><span>Rate</span><span>GST %</span><span>Amount</span></div>{form.items.map((item, index) => <div className="sales-order-item" key={index}><AutoComplete className="antd-crm-select sales-order-product-select" value={item.productName || ''} placeholder={loadingProducts ? 'Loading products...' : 'Select or type product'} options={productOptions} filterOption={(input, option) => option.searchText.includes(input.toLowerCase())} optionRender={(option) => <div className="quotation-product-option" title={option.data.description}><strong>{option.data.label}</strong><small>{option.data.description || 'Product Master'} · {currency.format(option.data.price)}</small></div>} onChange={(value) => changeProduct(index, value)} onSelect={(_value, option) => selectProduct(index, option.productId)} aria-label={`Product ${index + 1} name`} /><input className="sales-order-description" maxLength={1000} value={item.description || ''} onChange={(event) => updateItem(index, { description: event.target.value })} placeholder="Description" aria-label={`Product ${index + 1} description`} /><input className="sales-order-quantity" min="0.01" step="any" required type="number" value={item.quantity} onChange={(event) => updateItem(index, { quantity: event.target.value })} placeholder="Qty" aria-label={`Product ${index + 1} quantity`} /><input className="sales-order-rate" min="0" step="any" required type="number" value={item.unitPrice} onChange={(event) => updateItem(index, { unitPrice: event.target.value })} placeholder="Rate" aria-label={`Product ${index + 1} rate`} /><input className="sales-order-tax" min="0" max="100" step="any" type="number" value={item.taxRate} onChange={(event) => updateItem(index, { taxRate: event.target.value })} placeholder="GST" aria-label={`Product ${index + 1} GST percentage`} /><span className="sales-order-line-total">{currency.format((Number(item.quantity) || 0) * (Number(item.unitPrice) || 0))}</span>{form.items.length > 1 && <button className="icon-action delete" type="button" aria-label={`Remove product ${index + 1}`} onClick={() => setForm((current) => ({ ...current, items: current.items.filter((_, itemIndex) => itemIndex !== index) }))}><X size={14} /></button>}</div>)}<div className="sales-order-product-footer"><button className="secondary-action sales-order-add-product" type="button" onClick={() => setForm((current) => ({ ...current, items: [...current.items, emptyItem()] }))}><Plus size={14} />Add product</button></div></div>
+      <div className="full-field sales-order-items"><div className="sales-order-items-heading"><strong>Products *</strong></div><div className="sales-order-item-labels"><span>Product</span><span>Description</span><span>Qty</span><span>Rate</span><span>GST %</span><span>Discount %</span><span>Amount</span></div>{form.items.map((item, index) => <div className="sales-order-item" key={index}><AutoComplete className="antd-crm-select sales-order-product-select" value={item.productName || ''} placeholder={loadingProducts ? 'Loading products...' : 'Select or type product'} options={productOptions} filterOption={(input, option) => option.searchText.includes(input.toLowerCase())} optionRender={(option) => <div className="quotation-product-option" title={option.data.description}><strong>{option.data.label}</strong><small>{option.data.description || 'Product Master'} · {currency.format(option.data.price)}</small></div>} onChange={(value) => changeProduct(index, value)} onSelect={(_value, option) => selectProduct(index, option.productId)} aria-label={`Product ${index + 1} name`} /><input className="sales-order-description" maxLength={1000} value={item.description || ''} onChange={(event) => updateItem(index, { description: event.target.value })} placeholder="Description" aria-label={`Product ${index + 1} description`} /><input className="sales-order-quantity" min="0.01" step="any" required type="number" value={item.quantity} onChange={(event) => updateItem(index, { quantity: event.target.value })} placeholder="Qty" aria-label={`Product ${index + 1} quantity`} /><input className="sales-order-rate" min="0" step="any" required type="number" value={item.unitPrice} onChange={(event) => updateItem(index, { unitPrice: event.target.value })} placeholder="Rate" aria-label={`Product ${index + 1} rate`} /><input className="sales-order-tax" min="0" max="100" step="any" type="number" value={item.taxRate} onChange={(event) => updateItem(index, { taxRate: event.target.value })} placeholder="GST" aria-label={`Product ${index + 1} GST percentage`} /><input className="sales-order-discount" min="0" max="100" step="any" type="number" value={item.discountPercent ?? 0} onChange={(event) => updateItem(index, { discountPercent: event.target.value })} placeholder="Discount" aria-label={`Product ${index + 1} discount percentage`} /><span className="sales-order-line-total">{currency.format(itemAmounts(item).lineTotal)}</span>{form.items.length > 1 && <button className="icon-action delete" type="button" aria-label={`Remove product ${index + 1}`} onClick={() => setForm((current) => ({ ...current, items: current.items.filter((_, itemIndex) => itemIndex !== index) }))}><X size={14} /></button>}</div>)}<div className="sales-order-product-footer"><button className="secondary-action sales-order-add-product" type="button" onClick={() => setForm((current) => ({ ...current, items: [...current.items, emptyItem()] }))}><Plus size={14} />Add product</button></div></div>
       <label>Freight / packing<input min="0" step="any" type="number" value={form.freightPacking} onChange={(event) => setForm({ ...form, freightPacking: event.target.value })} /></label>
-      <label>Total amount<input readOnly value={currency.format(orderTotal(form))} /></label>
+      <label>Item discounts<input readOnly value={currency.format(orderTotals(form).discountAmount)} /></label>
+      <label>Taxable amount<input readOnly value={currency.format(orderTotals(form).taxable)} /></label>
+      <label>GST amount<input readOnly value={currency.format(orderTotals(form).taxAmount)} /></label>
+      <label>Total amount<input readOnly value={currency.format(orderTotals(form).amount)} /></label>
       <label className="full-field">Notes<textarea maxLength={3000} value={form.notes} onChange={(event) => setForm({ ...form, notes: event.target.value })} placeholder={`Optional notes for this ${document.singular}`} /></label>
     </div><div className="modal-footer"><button className="secondary-action" type="button" disabled={saving} onClick={() => setDialog(null)}>Cancel</button><LoadingButton loading={saving} loadingText={`Saving ${document.singular}…`}>{dialog.mode === 'create' ? `Create ${document.singular}` : 'Save changes'}</LoadingButton></div></form></div>}
 

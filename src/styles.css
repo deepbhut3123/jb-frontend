@@ -599,7 +599,7 @@ h1 em { color: #d36517; font-style: normal; }
 .sales-order-items-heading { display: flex; align-items: center; justify-content: space-between; color: #4d4b66; font-size: .78rem; }
 .sales-order-product-footer { display: flex; align-items: flex-start; }
 .sales-order-add-product { min-height: 30px; padding: 0 9px; font-size: .7rem; }
-.sales-order-item, .sales-order-item-labels { display: grid; grid-template-columns: minmax(190px, 1.1fr) minmax(230px, 1.5fr) 76px 110px 76px 120px 32px; align-items: center; gap: 8px; }
+.sales-order-item, .sales-order-item-labels { display: grid; grid-template-columns: minmax(190px, 1.1fr) minmax(230px, 1.5fr) 76px 110px 76px 85px 120px 32px; align-items: center; gap: 8px; }
 .sales-order-item-labels { color: #85849a; font-size: .68rem; font-weight: 800; }
 .sales-order-product-select { width: 100%; min-width: 0; }
 .sales-order-product-select input { min-height: 0 !important; padding: 0 !important; border: 0 !important; box-shadow: none !important; }
@@ -623,7 +623,7 @@ h1 em { color: #d36517; font-style: normal; }
 }
 @media (min-width: 901px) and (max-width: 1050px) {
   .sales-order-item-labels { display: none; }
-  .sales-order-item { grid-template-columns: minmax(160px, 1fr) minmax(200px, 1.4fr) 75px 100px 70px 100px 32px; gap: 6px; }
+  .sales-order-item { grid-template-columns: minmax(130px, 1fr) minmax(160px, 1.4fr) 65px 80px 65px 70px 80px 32px; gap: 6px; }
 }
 .product-table { width: 100%; min-width: 1220px; border-collapse: collapse; text-align: left; }
 .product-table.bulk-editing { min-width: 1740px; }

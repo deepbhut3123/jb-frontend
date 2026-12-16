@@ -321,12 +321,18 @@ async function renderDocumentPdf(doc, { quotation, lead, products = [], bankDeta
 
   const productForItem = quotationProductLookup(products);
   const quotationItems = quotation.items || [];
+  const itemGstRates = [...new Set(quotationItems.map((item) => Number(item.taxRate ?? 18)))];
+  const gstTerm = itemGstRates.length <= 1 ? `Extra as applicable (${itemGstRates[0] ?? 18}%)` : "Extra at the item rates shown above";
   const productImages = await Promise.all(quotationItems.map((item) => {
     const image = productForItem(item)?.image;
     return image ? productImage(image).catch(() => null) : null;
   }));
   const freightPacking = Math.max(Number(quotation.freightPacking || 0), 0);
   const productsAmount = quotationItems.reduce((total, item) => total + Number(item.lineTotal ?? (Number(item.quantity || 0) * Number(item.unitPrice || 0))), 0);
+  const itemDiscountAmount = quotationItems.reduce((total, item) => {
+    const lineSubtotal = Number(item.lineSubtotal ?? (Number(item.quantity || 0) * Number(item.unitPrice || 0)));
+    return total + Number(item.discountAmount ?? (lineSubtotal - Number(item.lineTotal ?? lineSubtotal)));
+  }, 0);
   const generalDiscountAmount = Math.min(Math.max(Number(quotation.generalDiscountAmount || 0), 0), productsAmount);
   const generalDiscountFactor = productsAmount > 0 ? (productsAmount - generalDiscountAmount) / productsAmount : 1;
   const productTaxAmount = quotationItems.reduce((total, item) => {
@@ -334,16 +340,19 @@ async function renderDocumentPdf(doc, { quotation, lead, products = [], bankDeta
     const taxableLineAmount = lineAmount * generalDiscountFactor;
     return total + taxableLineAmount * Number(item.taxRate || 0) / 100;
   }, 0);
-  const taxAmount = isSalesOrder ? 0 : Number((productTaxAmount + freightPacking * 0.18).toFixed(2));
-  const taxableAmount = Number(quotation.amount || 0);
+  const calculatedTax = Number((productTaxAmount + freightPacking * 0.18).toFixed(2));
+  const taxAmount = isSalesOrder ? Number(quotation.taxAmount ?? calculatedTax) : calculatedTax;
+  const taxableAmount = isSalesOrder
+    ? Number(quotation.taxAmount == null ? quotation.amount || 0 : (Number(quotation.amount || 0) - taxAmount).toFixed(2))
+    : Number(quotation.amount || 0);
+  const totalDiscountAmount = Number((productsAmount + itemDiscountAmount + freightPacking - taxableAmount).toFixed(2));
   const grandTotal = Number((taxableAmount + taxAmount).toFixed(2));
   const rows = quotationItems.map((item, index) => {
     const product = productForItem(item);
     const modelCode = item.productCode || product?.partCode || product?.code || "";
     const description = item.description || item.productName || "Product";
     const quantity = Number(item.quantity || 0);
-    const lineAmount = Number(item.lineTotal ?? (quantity * Number(item.unitPrice || 0)));
-    const effectiveRate = quantity > 0 ? lineAmount / quantity : Number(item.unitPrice || 0);
+    const lineSubtotal = Number(item.lineSubtotal ?? (quantity * Number(item.unitPrice || 0)));
     const cells = [
       index + 1,
       modelCode || "-",
@@ -352,7 +361,7 @@ async function renderDocumentPdf(doc, { quotation, lead, products = [], bankDeta
       money(quantity).replace(/\.00$/, ""),
       quotationItemUnit(item, product),
     ];
-    return showAmounts ? [...cells, money(effectiveRate), money(lineAmount)] : cells;
+    return showAmounts ? [...cells, money(item.unitPrice), money(lineSubtotal)] : cells;
   });
   autoTable(doc, {
     startY: detailsBottomY + 3,
@@ -362,6 +371,7 @@ async function renderDocumentPdf(doc, { quotation, lead, products = [], bankDeta
     theme: "grid",
     styles: { font: "helvetica", fontSize: 7, textColor: TEXT, lineColor: [204, 216, 227], lineWidth: 0.2, cellPadding: 1.5, valign: "middle" },
     headStyles: { fillColor: BLUE, textColor: [255, 255, 255], fontStyle: "bold", halign: "center" },
+    alternateRowStyles: { fillColor: [248, 250, 252] },
     columnStyles: showAmounts
       ? { 0: { cellWidth: 9, halign: "center" }, 1: { cellWidth: 25 }, 2: { cellWidth: 20 }, 3: { cellWidth: 52 }, 4: { cellWidth: 11, halign: "center" }, 5: { cellWidth: 14, halign: "center" }, 6: { cellWidth: 27, halign: "right" }, 7: { cellWidth: 32, halign: "right" } }
       : { 0: { cellWidth: 10, halign: "center" }, 1: { cellWidth: 29 }, 2: { cellWidth: 22 }, 3: { cellWidth: 88 }, 4: { cellWidth: 16, halign: "center" }, 5: { cellWidth: 25, halign: "center" } },
@@ -416,8 +426,8 @@ async function renderDocumentPdf(doc, { quotation, lead, products = [], bankDeta
   sectionTitle(doc, "Terms & Conditions", 10, y, 108);
   sectionTitle(doc, "Commercial Summary", 122, y, 78);
   const terms = isSalesOrder ? [
-    ["Prices", "INR, as recorded in this sales order"],
-    ["GST", "As applicable to the listed items"],
+    ["Prices", "INR, exclusive of GST (unless otherwise mentioned)"],
+    ["GST", gstTerm],
     ["Payment Terms", "As mutually agreed"],
     ["Delivery", "As mutually agreed"],
     ["Freight", "As recorded in this order"],
@@ -428,7 +438,7 @@ async function renderDocumentPdf(doc, { quotation, lead, products = [], bankDeta
     ["Jurisdiction", "Ahmedabad, Gujarat"],
   ] : [
     ["Prices", "INR, exclusive of GST (unless otherwise mentioned)"],
-    ["GST", "Extra as applicable (currently 18%)"],
+    ["GST", gstTerm],
     ["Payment Terms", "Advance / As mutually agreed"],
     ["Delivery", "Ex-stock / Within 3-5 working days after confirmation"],
     ["Freight", "Extra at actual / To Pay"],
@@ -449,17 +459,10 @@ async function renderDocumentPdf(doc, { quotation, lead, products = [], bankDeta
     alternateRowStyles: { fillColor: [238, 243, 248] },
   });
   const termsBottom = doc.lastAutoTable.finalY;
-  const summaryRows = showAmounts && isSalesOrder ? [
-    ["Basic Amount", "Rs.", money(productsAmount)],
+  const summaryRows = showAmounts ? [
+    ["Basic Amount", "Rs.", money(productsAmount + itemDiscountAmount)],
     ["Freight / Packing", "Rs.", money(freightPacking)],
-    ["GST", ":", "As applicable"],
-    ["Document Amount", "Rs.", money(taxableAmount)],
-    ["Status", ":", quotation.status || '-'],
-    ["Grand Total", "Rs.", wholeRupees(grandTotal)],
-  ] : showAmounts ? [
-    ["Basic Amount", "Rs.", money(productsAmount)],
-    ["Freight / Packing", "Rs.", money(freightPacking)],
-    ["Discount", "Rs.", `- ${money(generalDiscountAmount)}`],
+    ["Discount", "Rs.", `- ${money(totalDiscountAmount)}`],
     ["Taxable Amount", "Rs.", money(taxableAmount)],
     ["GST", "Rs.", money(taxAmount)],
     ["Grand Total", "Rs.", wholeRupees(grandTotal)],
@@ -480,7 +483,7 @@ async function renderDocumentPdf(doc, { quotation, lead, products = [], bankDeta
     styles: { font: "helvetica", fontSize: 7.4, cellPadding: 1.3, textColor: TEXT, lineColor: [215, 222, 230], lineWidth: 0.2 },
     columnStyles: { 0: { cellWidth: 43 }, 1: { cellWidth: 8, halign: "center" }, 2: { cellWidth: 27, halign: "right" } },
     didParseCell(data) {
-      if (data.row.index === 5) { data.cell.styles.fontStyle = "bold"; data.cell.styles.fillColor = LIGHT_ORANGE; data.cell.styles.textColor = BLUE; }
+      if (showAmounts && data.row.index === summaryRows.length - 1) { data.cell.styles.fontStyle = "bold"; data.cell.styles.fillColor = LIGHT_ORANGE; data.cell.styles.textColor = BLUE; }
     },
   });
   const wordsBoxY = doc.lastAutoTable.finalY;

@@ -1,3 +1,5 @@
+import { salesDocumentBaseName } from './salesDocumentFilename.js';
+
 const orderDate = (order) => {
   const value = order.orderDate || order.createdAt;
   return value ? new Date(value) : null;
@@ -59,7 +61,7 @@ export async function downloadSalesOrderExcel(order, includeAmounts, documentTyp
   ]));
   if (includeAmounts) [6, 8].forEach((column) => { products.getColumn(column).numFmt = '#,##0.00'; });
   products.autoFilter = { from: 'A1', to: products.getCell(1, products.columnCount).address };
-  await saveWorkbook(workbook, `${order.orderNumber || 'sales-order'}.xlsx`);
+  await saveWorkbook(workbook, `${salesDocumentBaseName(order, documentType)}.xlsx`);
 }
 
 export async function downloadSalesOrdersExcel(orders, { dateFrom, dateTo, includeAmounts, documentType = 'sales-order' }) {
