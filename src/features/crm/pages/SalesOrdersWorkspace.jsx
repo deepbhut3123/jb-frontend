@@ -1,6 +1,6 @@
-import { useEffect, useState } from 'react';
-import { AutoComplete, Select, Tooltip } from 'antd';
-import { ClipboardList, Download, Edit3, FileText, LoaderCircle, Plus, Search, Trash2, X } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
+import { AutoComplete, Dropdown, Select, Tooltip } from 'antd';
+import { ClipboardList, Download, Edit3, Eye, FileText, LoaderCircle, Mail, MessageCircle, Plus, Search, Send, Trash2, X } from 'lucide-react';
 import { toast } from 'react-toastify';
 import dayjs from 'dayjs';
 import { api, getSession } from '../../../services/api.js';
@@ -12,7 +12,7 @@ import { navigate } from '../../../utils/navigation.js';
 import { downloadSalesOrderExcel, downloadSalesOrdersExcel } from '../../../utils/salesOrderExport.js';
 
 const emptyItem = () => ({ productId: '', productCode: '', productName: '', description: '', unit: '', quantity: 1, unitPrice: '', taxRate: 18, discountPercent: 0 });
-const emptyForm = () => ({ customerLeadId: '', contactPersonId: '', contactPersonKey: '', company: '', contactName: '', email: '', phone: '', address: '', orderDate: dayjs().format('YYYY-MM-DD'), status: 'Pending', freightPacking: 0, notes: '', items: [emptyItem()] });
+const emptyForm = () => ({ customerLeadId: '', contactPersonId: '', contactPersonKey: '', company: '', contactName: '', email: '', phone: '', address: '', orderDate: dayjs().format('YYYY-MM-DD'), status: 'Pending', freightPacking: 0, generalDiscountPercent: 0, generalDiscountAmount: 0, generalDiscountMode: 'percent', notes: '', items: [emptyItem()] });
 const currency = new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR', maximumFractionDigits: 2 });
 const orderStatuses = ['Pending', 'Processing', 'Completed', 'Cancelled'];
 const documentOptions = {
@@ -50,8 +50,14 @@ function orderTotals(form) {
   const lines = form.items.map((item) => ({ ...itemAmounts(item), taxRate: Number(item.taxRate) || 0 }));
   const subtotal = lines.reduce((sum, item) => sum + item.lineTotal, 0);
   const freightPacking = Number(form.freightPacking) || 0;
-  const taxAmount = lines.reduce((sum, item) => sum + item.lineTotal * item.taxRate / 100, 0) + freightPacking * 0.18;
-  return { discountAmount: lines.reduce((sum, item) => sum + item.discountAmount, 0), taxable: subtotal + freightPacking, taxAmount: Number(taxAmount.toFixed(2)), amount: Number((subtotal + freightPacking + taxAmount).toFixed(2)) };
+  const generalDiscountAmount = form.generalDiscountMode === 'amount'
+    ? Math.min(Math.max(Number(form.generalDiscountAmount) || 0, 0), subtotal)
+    : Number((subtotal * Math.min(Math.max(Number(form.generalDiscountPercent) || 0, 0), 100) / 100).toFixed(2));
+  const generalDiscountPercent = subtotal > 0 ? Number((generalDiscountAmount / subtotal * 100).toFixed(2)) : 0;
+  const discountFactor = subtotal > 0 ? (subtotal - generalDiscountAmount) / subtotal : 1;
+  const taxAmount = lines.reduce((sum, item) => sum + item.lineTotal * discountFactor * item.taxRate / 100, 0) + freightPacking * 0.18;
+  const taxable = Number((subtotal - generalDiscountAmount + freightPacking).toFixed(2));
+  return { productsAmount: subtotal, discountAmount: lines.reduce((sum, item) => sum + item.discountAmount, 0), generalDiscountAmount, generalDiscountPercent, taxable, taxAmount: Number(taxAmount.toFixed(2)), amount: Number((taxable + Number(taxAmount.toFixed(2))).toFixed(2)) };
 }
 
 function SalesOrdersWorkspace({ token, documentKind = 'salesOrders' }) {
@@ -74,8 +80,13 @@ function SalesOrdersWorkspace({ token, documentKind = 'salesOrders' }) {
   const [status, setStatus] = useState('All');
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
+  const [sendingEmail, setSendingEmail] = useState(false);
   const [dialog, setDialog] = useState(null);
   const [form, setForm] = useState(emptyForm);
+  const [preview, setPreview] = useState(null);
+  const previewUrl = useRef(null);
+  const previewRequest = useRef(0);
+  const emailSubmitRef = useRef(null);
   const [deleteDialog, setDeleteDialog] = useState(null);
   const [pendingStatuses, setPendingStatuses] = useState({});
   const [exportDialog, setExportDialog] = useState(false);
@@ -97,6 +108,12 @@ function SalesOrdersWorkspace({ token, documentKind = 'salesOrders' }) {
     const price = Number(product.finalRate ?? product.mrp ?? product.salePrice ?? 0);
     return { value: code, label: code, productId: product._id, description, price, searchText: `${code} ${product.name || ''} ${description} ${product.brand || ''}`.toLowerCase() };
   });
+  const currentTotals = orderTotals(form);
+
+  useEffect(() => () => {
+    previewRequest.current += 1;
+    if (previewUrl.current) URL.revokeObjectURL(previewUrl.current);
+  }, []);
 
   useEffect(() => {
     if (!dialogMode || (!isSalesOrder && !canViewLeads)) return undefined;
@@ -150,11 +167,13 @@ function SalesOrdersWorkspace({ token, documentKind = 'salesOrders' }) {
   }
 
   function openEdit(order) {
+    const productsAmount = (order.items || []).reduce((sum, item) => sum + Number(item.lineTotal ?? Number(item.quantity || 0) * Number(item.unitPrice || 0)), 0);
+    const savedDiscount = order.generalDiscountAmount ?? (order.taxAmount == null ? 0 : Math.max(Number((productsAmount + Number(order.freightPacking || 0) - (Number(order.amount || 0) - Number(order.taxAmount))).toFixed(2)), 0));
     setForm({
       customerLeadId: order.customerLeadId || order.leadId || '', contactPersonId: order.contactPersonId || '', contactPersonKey: order.contactPersonId || '',
       company: order.company || '', contactName: order.contactName || '', email: order.email || '', phone: order.phone || '',
       address: order.address || '', orderDate: dayjs(order.orderDate || order.createdAt).format('YYYY-MM-DD'), status: order.status || 'Pending',
-      freightPacking: order.freightPacking || 0, notes: order.notes || '',
+      freightPacking: order.freightPacking || 0, generalDiscountAmount: savedDiscount, generalDiscountPercent: productsAmount > 0 ? Number((savedDiscount / productsAmount * 100).toFixed(2)) : 0, generalDiscountMode: 'amount', notes: order.notes || '',
       items: order.items?.length ? order.items.map((item) => ({ ...item, quantity: item.quantity ?? 1, unitPrice: item.unitPrice ?? '', taxRate: item.taxRate ?? 18, discountPercent: item.discountPercent ?? 0 })) : [emptyItem()],
     });
     setDialog({ mode: 'edit', order });
@@ -173,21 +192,69 @@ function SalesOrdersWorkspace({ token, documentKind = 'salesOrders' }) {
 
   async function submitOrder(event) {
     event.preventDefault();
+    const sendEmail = event.nativeEvent.submitter?.dataset.sendEmail === 'true';
+    if (sendEmail && !form.email.trim()) return toast.error('Add a recipient email address before sending.');
     if (isSalesOrder && dialog.mode === 'create' && !form.customerLeadId) return toast.error(`Select a company for this ${document.singular}.`);
     if (form.items.some((item) => !String(item.productName || '').trim() || !Number.isFinite(Number(item.quantity)) || Number(item.quantity) <= 0 || item.unitPrice === '' || !Number.isFinite(Number(item.unitPrice)) || Number(item.unitPrice) < 0 || item.taxRate === '' || !Number.isFinite(Number(item.taxRate)) || Number(item.taxRate) < 0 || Number(item.taxRate) > 100 || item.discountPercent === '' || !Number.isFinite(Number(item.discountPercent)) || Number(item.discountPercent) < 0 || Number(item.discountPercent) > 100)) return toast.error('Enter a product, quantity, valid rate, GST percentage, and discount percentage for every item.');
+    const totals = orderTotals(form);
+    const requestedGeneralDiscount = Number(form.generalDiscountMode === 'amount' ? form.generalDiscountAmount : form.generalDiscountPercent);
+    if (!Number.isFinite(requestedGeneralDiscount) || requestedGeneralDiscount < 0 || requestedGeneralDiscount > (form.generalDiscountMode === 'amount' ? totals.productsAmount : 100)) return toast.error('Enter a valid general discount within the products total.');
     setSaving(true);
+    setSendingEmail(sendEmail);
+    let savedOrder = false;
     try {
-      const payload = { ...form, items: form.items.map((item) => ({ ...item, productName: item.productName.trim() })) };
+      const payload = { ...form, generalDiscountAmount: totals.generalDiscountAmount, generalDiscountPercent: form.generalDiscountMode === 'percent' ? Number(form.generalDiscountPercent) : totals.generalDiscountPercent, items: form.items.map((item) => ({ ...item, productName: item.productName.trim() })) };
       const result = dialog.mode === 'create'
         ? isSalesOrder ? await api.createSalesOrder(token, payload) : await api.createBillingDocument(token, documentKind, payload)
         : isSalesOrder ? await api.updateSalesOrder(token, dialog.order._id, payload) : await api.updateBillingDocument(token, documentKind, dialog.order._id, payload);
       setOrders((current) => dialog.mode === 'create'
         ? [result.order, ...current.filter((order) => order._id !== result.order._id)]
         : current.map((order) => order._id === result.order._id ? result.order : order));
+      savedOrder = true;
+      if (sendEmail) {
+        setDialog({ mode: 'edit', order: result.order });
+        const { createSalesDocumentPdf } = await import('../../../utils/salesOrderPdf.js');
+        const pdf = await createSalesDocumentPdf(result.order, showAmount, token, document.documentType);
+        const sent = isSalesOrder
+          ? await api.sendSalesOrderEmail(token, result.order._id, pdf.output('blob'))
+          : await api.sendBillingDocumentEmail(token, documentKind, result.order._id, pdf.output('blob'));
+        setOrders((current) => current.map((order) => order._id === sent.order._id ? sent.order : order));
+        setDialog(null);
+        toast.success(sent.message);
+        return;
+      }
       setDialog(null);
       toast.success(dialog.mode === 'create' ? `${document.singular} added.` : `${document.singular} updated.`);
-    } catch (error) { toast.error(error.message); }
-    finally { setSaving(false); }
+    } catch (error) { toast.error(sendEmail && savedOrder ? `${document.singular} saved, but email could not be sent: ${error.message}` : error.message); }
+    finally { setSaving(false); setSendingEmail(false); }
+  }
+
+  function closePreview() {
+    previewRequest.current += 1;
+    if (previewUrl.current) URL.revokeObjectURL(previewUrl.current);
+    previewUrl.current = null;
+    setPreview(null);
+  }
+
+  async function previewForm() {
+    const requestId = ++previewRequest.current;
+    if (previewUrl.current) URL.revokeObjectURL(previewUrl.current);
+    previewUrl.current = null;
+    setPreview({ loading: true, title: form.company || document.singular });
+    const totals = orderTotals(form);
+    const items = form.items.filter((item) => String(item.productName || '').trim() && Number(item.quantity) > 0).map((item) => ({
+      ...item, ...itemAmounts(item), unit: item.unit || 'Nos.',
+    }));
+    try {
+      const { createSalesDocumentPdf } = await import('../../../utils/salesOrderPdf.js');
+      const pdf = await createSalesDocumentPdf({ ...(dialog.mode === 'edit' ? dialog.order : {}), ...form, orderNumber: dialog.mode === 'edit' ? dialog.order.orderNumber : 'Draft preview', items, generalDiscountAmount: totals.generalDiscountAmount, generalDiscountPercent: totals.generalDiscountPercent, taxAmount: totals.taxAmount, amount: totals.amount }, showAmount, token, document.documentType);
+      if (requestId !== previewRequest.current) return;
+      const url = URL.createObjectURL(pdf.output('blob'));
+      previewUrl.current = url;
+      setPreview({ url, title: form.company || document.singular });
+    } catch (error) {
+      if (requestId === previewRequest.current) setPreview({ error: error.message || `Could not create the ${document.singular} preview.`, title: form.company || document.singular });
+    }
   }
 
   async function confirmDelete() {
@@ -213,6 +280,16 @@ function SalesOrdersWorkspace({ token, documentKind = 'salesOrders' }) {
 
   function updateItem(index, changes) {
     setForm((current) => ({ ...current, items: current.items.map((item, itemIndex) => itemIndex === index ? { ...item, ...changes } : item) }));
+  }
+
+  function updateGeneralDiscountPercent(value) {
+    if (value !== '' && (!Number.isFinite(Number(value)) || Number(value) < 0 || Number(value) > 100)) return;
+    setForm((current) => ({ ...current, generalDiscountPercent: value, generalDiscountAmount: Number((orderTotals({ ...current, generalDiscountPercent: value, generalDiscountMode: 'percent' }).generalDiscountAmount).toFixed(2)), generalDiscountMode: 'percent' }));
+  }
+
+  function updateGeneralDiscountAmount(value) {
+    if (value !== '' && (!Number.isFinite(Number(value)) || Number(value) < 0 || Number(value) > orderTotals(form).productsAmount)) return;
+    setForm((current) => ({ ...current, generalDiscountAmount: value, generalDiscountPercent: orderTotals({ ...current, generalDiscountAmount: value, generalDiscountMode: 'amount' }).generalDiscountPercent, generalDiscountMode: 'amount' }));
   }
 
   function changeProduct(index, productName) {
@@ -270,13 +347,13 @@ function SalesOrdersWorkspace({ token, documentKind = 'salesOrders' }) {
       <label>Status<LeadDropdown value={form.status} options={orderStatuses} onChange={(status) => setForm({ ...form, status })} ariaLabel={`${document.title.slice(0, -1)} status`} /></label>
       <label className="full-field">Address<textarea maxLength={500} value={form.address} onChange={(event) => setForm({ ...form, address: event.target.value })} placeholder="Billing or delivery address" /></label>
       <div className="full-field sales-order-items"><div className="sales-order-items-heading"><strong>Products *</strong></div><div className="sales-order-item-labels"><span>Product</span><span>Description</span><span>Qty</span><span>Rate</span><span>GST %</span><span>Discount %</span><span>Amount</span></div>{form.items.map((item, index) => <div className="sales-order-item" key={index}><AutoComplete className="antd-crm-select sales-order-product-select" value={item.productName || ''} placeholder={loadingProducts ? 'Loading products...' : 'Select or type product'} options={productOptions} filterOption={(input, option) => option.searchText.includes(input.toLowerCase())} optionRender={(option) => <div className="quotation-product-option" title={option.data.description}><strong>{option.data.label}</strong><small>{option.data.description || 'Product Master'} · {currency.format(option.data.price)}</small></div>} onChange={(value) => changeProduct(index, value)} onSelect={(_value, option) => selectProduct(index, option.productId)} aria-label={`Product ${index + 1} name`} /><input className="sales-order-description" maxLength={1000} value={item.description || ''} onChange={(event) => updateItem(index, { description: event.target.value })} placeholder="Description" aria-label={`Product ${index + 1} description`} /><input className="sales-order-quantity" min="0.01" step="any" required type="number" value={item.quantity} onChange={(event) => updateItem(index, { quantity: event.target.value })} placeholder="Qty" aria-label={`Product ${index + 1} quantity`} /><input className="sales-order-rate" min="0" step="any" required type="number" value={item.unitPrice} onChange={(event) => updateItem(index, { unitPrice: event.target.value })} placeholder="Rate" aria-label={`Product ${index + 1} rate`} /><input className="sales-order-tax" min="0" max="100" step="any" type="number" value={item.taxRate} onChange={(event) => updateItem(index, { taxRate: event.target.value })} placeholder="GST" aria-label={`Product ${index + 1} GST percentage`} /><input className="sales-order-discount" min="0" max="100" step="any" type="number" value={item.discountPercent ?? 0} onChange={(event) => updateItem(index, { discountPercent: event.target.value })} placeholder="Discount" aria-label={`Product ${index + 1} discount percentage`} /><span className="sales-order-line-total">{currency.format(itemAmounts(item).lineTotal)}</span>{form.items.length > 1 && <button className="icon-action delete" type="button" aria-label={`Remove product ${index + 1}`} onClick={() => setForm((current) => ({ ...current, items: current.items.filter((_, itemIndex) => itemIndex !== index) }))}><X size={14} /></button>}</div>)}<div className="sales-order-product-footer"><button className="secondary-action sales-order-add-product" type="button" onClick={() => setForm((current) => ({ ...current, items: [...current.items, emptyItem()] }))}><Plus size={14} />Add product</button></div></div>
+      <div className="full-field quotation-totals sales-document-totals"><span>Products total <strong>{currency.format(currentTotals.productsAmount)}</strong></span><span>Freight / Packing <strong>+ {currency.format(Number(form.freightPacking) || 0)}</strong></span><span>General discount ({currentTotals.generalDiscountPercent}%) <strong>- {currency.format(currentTotals.generalDiscountAmount)}</strong></span><span>Taxable total <strong>{currency.format(currentTotals.taxable)}</strong></span><span>GST tax <strong>+ {currency.format(currentTotals.taxAmount)}</strong></span><span className="quotation-total">Grand total <strong>{currency.format(currentTotals.amount)}</strong></span></div>
+      <div className="full-field quotation-final-discount"><label>General discount %<input aria-label="General discount percentage" min="0" max="100" step="any" type="number" value={form.generalDiscountMode === 'amount' ? currentTotals.generalDiscountPercent : form.generalDiscountPercent} onFocus={(event) => event.target.select()} onChange={(event) => updateGeneralDiscountPercent(event.target.value)} /></label><label>General discount amount<input aria-label="General discount amount" min="0" step="any" type="number" value={form.generalDiscountMode === 'percent' ? currentTotals.generalDiscountAmount : form.generalDiscountAmount} onFocus={(event) => event.target.select()} onChange={(event) => updateGeneralDiscountAmount(event.target.value)} /></label></div>
       <label>Freight / packing<input min="0" step="any" type="number" value={form.freightPacking} onChange={(event) => setForm({ ...form, freightPacking: event.target.value })} /></label>
-      <label>Item discounts<input readOnly value={currency.format(orderTotals(form).discountAmount)} /></label>
-      <label>Taxable amount<input readOnly value={currency.format(orderTotals(form).taxable)} /></label>
-      <label>GST amount<input readOnly value={currency.format(orderTotals(form).taxAmount)} /></label>
-      <label>Total amount<input readOnly value={currency.format(orderTotals(form).amount)} /></label>
       <label className="full-field">Notes<textarea maxLength={3000} value={form.notes} onChange={(event) => setForm({ ...form, notes: event.target.value })} placeholder={`Optional notes for this ${document.singular}`} /></label>
-    </div><div className="modal-footer"><button className="secondary-action" type="button" disabled={saving} onClick={() => setDialog(null)}>Cancel</button><LoadingButton loading={saving} loadingText={`Saving ${document.singular}…`}>{dialog.mode === 'create' ? `Create ${document.singular}` : 'Save changes'}</LoadingButton></div></form></div>}
+    </div><div className="modal-footer quotation-form-footer"><div className="quotation-form-actions"><button className="secondary-action quotation-preview-button" type="button" disabled={saving} onClick={previewForm}><Eye size={16} />Preview</button><LoadingButton loading={saving && !sendingEmail} loadingText="Saving…" disabled={saving}>Save</LoadingButton><Dropdown placement="topRight" trigger={['click']} overlayClassName="quotation-action-dropdown" menu={{ items: [{ key: 'email', icon: <Mail size={15} />, label: 'Email' }, { key: 'whatsapp', icon: <MessageCircle size={15} />, label: 'WhatsApp', disabled: true }], onClick: ({ key }) => { if (key === 'email') emailSubmitRef.current?.click(); } }}><button className="primary-action quotation-send-button" type="button" disabled={saving}><Send size={16} />{sendingEmail ? 'Sending…' : 'Send'}</button></Dropdown><button ref={emailSubmitRef} type="submit" data-send-email="true" hidden aria-hidden="true" tabIndex={-1} /></div></div></form></div>}
+
+    {preview && <div className="modal-backdrop quotation-preview-backdrop" role="presentation" onMouseDown={(event) => event.target === event.currentTarget && closePreview()}><div className="user-modal quotation-preview-modal" role="dialog" aria-modal="true" aria-label={`${document.singular} preview for ${preview.title}`}><button className="modal-close" type="button" aria-label="Close preview" onClick={closePreview}><X size={18} /></button><div className="quotation-preview-content">{preview.loading ? <div className="quotation-preview-state"><LoaderCircle className="quotation-search-spinner" size={22} />Preparing preview…</div> : preview.error ? <div className="quotation-preview-state" role="alert">{preview.error}</div> : <iframe title={`${document.singular} PDF preview`} src={`${preview.url}#toolbar=0&navpanes=0`} />}</div></div></div>}
 
     {exportDialog && <div className="modal-backdrop" role="presentation" onMouseDown={(event) => event.target === event.currentTarget && !exporting && setExportDialog(false)}><form className="user-modal sales-orders-export-modal" onSubmit={exportBulk}><div className="modal-heading"><div><span className="dashboard-kicker">{document.title}</span><h2>Bulk export</h2><p>Download every {document.singular} in the selected date range as a PDF or Excel file.</p></div><button className="modal-close" type="button" aria-label="Close bulk export" disabled={exporting} onClick={() => setExportDialog(false)}><X size={18} /></button></div><div className="sales-orders-export-fields"><label>Date range<Select className="antd-crm-select" value={exportPeriod} onChange={setExportPeriod} options={exportPeriods} aria-label="Choose export date range" /></label>{exportPeriod === 'custom' && <div className="sales-orders-custom-dates"><label>From<input type="date" required value={customFrom} max={customTo || undefined} onChange={(event) => setCustomFrom(event.target.value)} /></label><label>To<input type="date" required value={customTo} min={customFrom || undefined} onChange={(event) => setCustomTo(event.target.value)} /></label></div>}</div><div className="modal-footer"><button className="secondary-action" type="button" disabled={exporting} onClick={() => setExportDialog(false)}>Cancel</button><button className="secondary-action" type="button" disabled={exporting} onClick={(event) => exportBulk(event, "pdf")}><FileText size={16} />Download PDF</button><LoadingButton loading={exporting} loadingText="Exporting…"><Download size={16} />Export Excel</LoadingButton></div></form></div>}
     {deleteDialog && <div className="modal-backdrop" role="presentation" onMouseDown={(event) => event.target === event.currentTarget && setDeleteDialog(null)}><div className="confirm-modal"><div className="confirm-icon"><Trash2 size={20} /></div><h2>Delete this {document.singular}?</h2><p>This will permanently remove <strong>{deleteDialog.orderNumber}</strong> for {deleteDialog.company}.</p><div className="modal-footer"><button className="secondary-action" type="button" onClick={() => setDeleteDialog(null)}>Cancel</button><button className="danger-action" type="button" onClick={confirmDelete}>Delete {document.singular}</button></div></div></div>}

@@ -27,10 +27,14 @@ async function pdfAssets(orders, token, includeAmounts) {
 }
 
 export async function downloadSalesOrderPdf(order, includeAmounts, token, documentType = 'sales-order') {
+  const doc = await createSalesDocumentPdf(order, includeAmounts, token, documentType);
+  doc.save(`${salesDocumentBaseName(order, documentType)}.pdf`);
+}
+
+export async function createSalesDocumentPdf(order, includeAmounts, token, documentType = 'sales-order') {
   const mapped = documentOrder(order);
   const assets = await pdfAssets([order], token, includeAmounts);
-  const doc = await createQuotationPdf({ quotation: mapped, lead: mapped.leadAddress, documentType, showAmounts: includeAmounts, ...assets });
-  doc.save(`${salesDocumentBaseName(order, documentType)}.pdf`);
+  return createQuotationPdf({ quotation: mapped, lead: mapped.leadAddress, documentType, showAmounts: includeAmounts, ...assets });
 }
 
 export async function downloadSalesOrdersPdf(orders, { dateFrom, dateTo, includeAmounts, token, documentType = 'sales-order' }) {

@@ -9,6 +9,7 @@ import phoneIconUrl from "../assets/contact-phone.svg";
 import emailIconUrl from "../assets/contact-email.svg";
 import webIconUrl from "../assets/contact-web.svg";
 import { quotationItemUnit, quotationProductLookup } from "./quotationUnit.js";
+import { pdfSummaryDiscountAmount, quotationPdfItemPricing, quotationPdfSummaryPricing } from "./quotationPdfPricing.js";
 
 const COMPANY = {
   name: "JB CORPORATION",
@@ -327,13 +328,7 @@ async function renderDocumentPdf(doc, { quotation, lead, products = [], bankDeta
     const image = productForItem(item)?.image;
     return image ? productImage(image).catch(() => null) : null;
   }));
-  const freightPacking = Math.max(Number(quotation.freightPacking || 0), 0);
-  const productsAmount = quotationItems.reduce((total, item) => total + Number(item.lineTotal ?? (Number(item.quantity || 0) * Number(item.unitPrice || 0))), 0);
-  const itemDiscountAmount = quotationItems.reduce((total, item) => {
-    const lineSubtotal = Number(item.lineSubtotal ?? (Number(item.quantity || 0) * Number(item.unitPrice || 0)));
-    return total + Number(item.discountAmount ?? (lineSubtotal - Number(item.lineTotal ?? lineSubtotal)));
-  }, 0);
-  const generalDiscountAmount = Math.min(Math.max(Number(quotation.generalDiscountAmount || 0), 0), productsAmount);
+  const { freightPacking, productsAmount, generalDiscountAmount } = quotationPdfSummaryPricing(quotation, quotationItems);
   const generalDiscountFactor = productsAmount > 0 ? (productsAmount - generalDiscountAmount) / productsAmount : 1;
   const productTaxAmount = quotationItems.reduce((total, item) => {
     const lineAmount = Number(item.lineTotal ?? (Number(item.quantity || 0) * Number(item.unitPrice || 0)));
@@ -345,14 +340,14 @@ async function renderDocumentPdf(doc, { quotation, lead, products = [], bankDeta
   const taxableAmount = isSalesOrder
     ? Number(quotation.taxAmount == null ? quotation.amount || 0 : (Number(quotation.amount || 0) - taxAmount).toFixed(2))
     : Number(quotation.amount || 0);
-  const totalDiscountAmount = Number((productsAmount + itemDiscountAmount + freightPacking - taxableAmount).toFixed(2));
+  const summaryDiscountAmount = pdfSummaryDiscountAmount({ productsAmount, freightPacking, generalDiscountAmount }, taxableAmount, isSalesOrder);
   const grandTotal = Number((taxableAmount + taxAmount).toFixed(2));
   const rows = quotationItems.map((item, index) => {
     const product = productForItem(item);
     const modelCode = item.productCode || product?.partCode || product?.code || "";
     const description = item.description || item.productName || "Product";
     const quantity = Number(item.quantity || 0);
-    const lineSubtotal = Number(item.lineSubtotal ?? (quantity * Number(item.unitPrice || 0)));
+    const itemPricing = quotationPdfItemPricing(item);
     const cells = [
       index + 1,
       modelCode || "-",
@@ -361,11 +356,11 @@ async function renderDocumentPdf(doc, { quotation, lead, products = [], bankDeta
       money(quantity).replace(/\.00$/, ""),
       quotationItemUnit(item, product),
     ];
-    return showAmounts ? [...cells, money(item.unitPrice), money(lineSubtotal)] : cells;
+    return showAmounts ? [...cells, money(itemPricing.amount)] : cells;
   });
   autoTable(doc, {
     startY: detailsBottomY + 3,
-    head: [["SR", "Model code", "Brand", "Description", "Qty", "Unit", ...(showAmounts ? ["Rate", "Amount"] : [])]],
+    head: [["SR", "Model code", "Brand", "Description", "Qty", "Unit", ...(showAmounts ? ["Amount"] : [])]],
     body: rows,
     margin: { left: 10, right: 10, bottom: 14 },
     theme: "grid",
@@ -373,7 +368,7 @@ async function renderDocumentPdf(doc, { quotation, lead, products = [], bankDeta
     headStyles: { fillColor: BLUE, textColor: [255, 255, 255], fontStyle: "bold", halign: "center" },
     alternateRowStyles: { fillColor: [248, 250, 252] },
     columnStyles: showAmounts
-      ? { 0: { cellWidth: 9, halign: "center" }, 1: { cellWidth: 25 }, 2: { cellWidth: 20 }, 3: { cellWidth: 52 }, 4: { cellWidth: 11, halign: "center" }, 5: { cellWidth: 14, halign: "center" }, 6: { cellWidth: 27, halign: "right" }, 7: { cellWidth: 32, halign: "right" } }
+      ? { 0: { cellWidth: 9, halign: "center" }, 1: { cellWidth: 25 }, 2: { cellWidth: 20 }, 3: { cellWidth: 79 }, 4: { cellWidth: 11, halign: "center" }, 5: { cellWidth: 14, halign: "center" }, 6: { cellWidth: 32, halign: "right" } }
       : { 0: { cellWidth: 10, halign: "center" }, 1: { cellWidth: 29 }, 2: { cellWidth: 22 }, 3: { cellWidth: 88 }, 4: { cellWidth: 16, halign: "center" }, 5: { cellWidth: 25, halign: "center" } },
     didParseCell(data) {
       if (data.section === "body" && data.column.index === 3 && productImages[data.row.index]) {
@@ -460,9 +455,9 @@ async function renderDocumentPdf(doc, { quotation, lead, products = [], bankDeta
   });
   const termsBottom = doc.lastAutoTable.finalY;
   const summaryRows = showAmounts ? [
-    ["Basic Amount", "Rs.", money(productsAmount + itemDiscountAmount)],
+    ["Basic Amount", "Rs.", money(productsAmount)],
     ["Freight / Packing", "Rs.", money(freightPacking)],
-    ["Discount", "Rs.", `- ${money(totalDiscountAmount)}`],
+    ["Discount", "Rs.", `- ${money(summaryDiscountAmount)}`],
     ["Taxable Amount", "Rs.", money(taxableAmount)],
     ["GST", "Rs.", money(taxAmount)],
     ["Grand Total", "Rs.", wholeRupees(grandTotal)],

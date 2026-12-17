@@ -595,6 +595,9 @@ h1 em { color: #d36517; font-style: normal; }
 .sales-order-fields input, .sales-order-fields textarea { width: 100%; min-height: 39px; padding: 8px 10px; border: 1px solid #dedee8; border-radius: 8px; outline: none; background: #fff; color: #29264f; font: inherit; font-weight: 500; }
 .sales-order-fields textarea { min-height: 66px; resize: vertical; }
 .sales-order-fields input:focus, .sales-order-fields textarea:focus, .sales-order-fields select:focus { border-color: #7668ca; box-shadow: 0 0 0 3px rgba(57,44,152,.09); }
+.sales-order-fields .quotation-final-discount label { display: flex; flex-direction: column; gap: 7px; color: #29264f; font-size: .78rem; font-weight: 600; }
+.sales-order-fields .quotation-final-discount input { min-height: 44px; padding: 0 12px; border-radius: 9px; }
+.sales-order-fields .sales-document-totals { justify-content: end; }
 .sales-order-items { display: grid; gap: 8px; }
 .sales-order-items-heading { display: flex; align-items: center; justify-content: space-between; color: #4d4b66; font-size: .78rem; }
 .sales-order-product-footer { display: flex; align-items: flex-start; }
