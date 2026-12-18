@@ -721,10 +721,10 @@ h1 em { color: #d36517; font-style: normal; }
 .quotation-table th { padding: 14px 18px; background: #f7f7fb; color: #85849a; font-size: .68rem; letter-spacing: .09em; text-transform: uppercase; }
 .quotation-table td { padding: 15px 18px; border-top: 1px solid #eeeeF4; color: #68677c; font-size: .8rem; }
 .quotation-table td:first-child, .quotation-table td:nth-child(2) { display: table-cell; vertical-align: middle; }
-.quotation-table td:nth-child(2) strong, .quotation-table td:nth-child(2) small { display: block; }
+.quotation-table .quotation-company-column > strong, .quotation-table .quotation-company-column > small { display: block; }
 .quotation-table-meta { display: flex; align-items: center; flex-wrap: wrap; gap: 5px; margin-bottom: 7px; }
 .quotation-table-number { display: inline-flex; padding: 4px 7px; border-radius: 6px; color: #392c98; background: #efedfb; font-size: .65rem; font-weight: 750; letter-spacing: .02em; white-space: nowrap; }
-.quotation-table td:nth-child(2) strong { margin-bottom: 3px; }
+.quotation-table .quotation-company-column > strong { margin-bottom: 5px; }
 .quotation-company-column { width: 278px; min-width: 248px; }
 .quotation-table-products { display: block; max-width: 278px; margin-top: 3px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; cursor: default; }
 .quotation-table-products small { display: block; overflow: hidden; color: #77768b !important; text-overflow: ellipsis; white-space: nowrap; }

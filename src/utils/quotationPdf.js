@@ -356,11 +356,11 @@ async function renderDocumentPdf(doc, { quotation, lead, products = [], bankDeta
       money(quantity).replace(/\.00$/, ""),
       quotationItemUnit(item, product),
     ];
-    return showAmounts ? [...cells, money(itemPricing.amount)] : cells;
+    return showAmounts ? [...cells, money(itemPricing.rate), money(itemPricing.amount)] : cells;
   });
   autoTable(doc, {
     startY: detailsBottomY + 3,
-    head: [["SR", "Model code", "Brand", "Description", "Qty", "Unit", ...(showAmounts ? ["Amount"] : [])]],
+    head: [["SR", "Model code", "Brand", "Description", "Qty", "Unit", ...(showAmounts ? ["Rate", "Amount"] : [])]],
     body: rows,
     margin: { left: 10, right: 10, bottom: 14 },
     theme: "grid",
@@ -368,7 +368,7 @@ async function renderDocumentPdf(doc, { quotation, lead, products = [], bankDeta
     headStyles: { fillColor: BLUE, textColor: [255, 255, 255], fontStyle: "bold", halign: "center" },
     alternateRowStyles: { fillColor: [248, 250, 252] },
     columnStyles: showAmounts
-      ? { 0: { cellWidth: 9, halign: "center" }, 1: { cellWidth: 25 }, 2: { cellWidth: 20 }, 3: { cellWidth: 79 }, 4: { cellWidth: 11, halign: "center" }, 5: { cellWidth: 14, halign: "center" }, 6: { cellWidth: 32, halign: "right" } }
+      ? { 0: { cellWidth: 9, halign: "center" }, 1: { cellWidth: 25 }, 2: { cellWidth: 20 }, 3: { cellWidth: 62 }, 4: { cellWidth: 11, halign: "center" }, 5: { cellWidth: 14, halign: "center" }, 6: { cellWidth: 25, halign: "right" }, 7: { cellWidth: 24, halign: "right" } }
       : { 0: { cellWidth: 10, halign: "center" }, 1: { cellWidth: 29 }, 2: { cellWidth: 22 }, 3: { cellWidth: 88 }, 4: { cellWidth: 16, halign: "center" }, 5: { cellWidth: 25, halign: "center" } },
     didParseCell(data) {
       if (data.section === "body" && data.column.index === 3 && productImages[data.row.index]) {

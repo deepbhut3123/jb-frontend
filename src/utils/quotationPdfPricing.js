@@ -3,7 +3,7 @@ export function quotationPdfItemPricing(item) {
   const subtotal = Number(item.lineSubtotal ?? (quantity * Number(item.unitPrice || 0)));
   const discount = Number(item.discountAmount ?? (subtotal * Number(item.discountPercent || 0) / 100));
   const amount = Number(item.lineTotal ?? (subtotal - discount));
-  return { amount };
+  return { rate: quantity > 0 ? amount / quantity : 0, amount };
 }
 
 export function quotationPdfSummaryPricing(quotation, items) {
