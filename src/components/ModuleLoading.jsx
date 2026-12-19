@@ -26,10 +26,6 @@ function SkeletonBlock({ className = '' }) {
 function ModuleSkeleton({ section }) {
   return <div className="module-skeleton" role="status" aria-live="polite">
     <span className="loading-sr-only">Loading {section}…</span>
-    <div className="module-loading-indicator">
-      <span className="module-loading-spinner" aria-hidden="true" />
-      <span>Loading data…</span>
-    </div>
     <div aria-hidden="true">
       <div className="skeleton-heading"><div><SkeletonBlock className="skeleton-title" /><SkeletonBlock className="skeleton-subtitle" /></div><SkeletonBlock className="skeleton-button" /></div>
       {section === 'dashboard' ? <>

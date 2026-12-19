@@ -4,6 +4,7 @@ import { toast } from 'react-toastify';
 import { api, getSession } from '../../../services/api.js';
 import { can } from '../../../utils/permissions.js';
 import LoadingButton from '../../../components/LoadingButton.jsx';
+import TableSkeletonRows from '../../../components/TableSkeletonRows.jsx';
 
 const stageNames = ['First follow-up', 'Second follow-up', 'Third follow-up'];
 const placeholders = '{contact}, {company}, {quotationNumber}';
@@ -65,7 +66,7 @@ export default function FollowUpManagement({ token, embedded = false }) {
   const connected = connection.status === 'connected';
   return <div className={`crm-content-inner followup-management-page${embedded ? ' followup-management-embedded' : ''}`}>
     <div className="section-heading followup-management-heading"><div><span className="dashboard-kicker">QUOTATION AUTOMATION</span>{embedded ? <h2>Follow-up schedule</h2> : <h1>Follow-up management</h1>}<p>Set when each WhatsApp message should be sent after a quotation is marked Sent.</p></div><div className="followup-management-heading-actions"><span className={`followup-connection${connected ? ' connected' : ''}`}><span />WhatsApp {connected ? 'connected' : 'disconnected'}</span><button className="secondary-action" type="button" onClick={() => refresh(dirty).catch((error) => toast.error(error.message))}><RefreshCw size={16} />Refresh</button></div></div>
-    {loading ? <div className="followup-panel"><p>Loading follow-up settings…</p></div> : !form ? <div className="followup-panel"><p>Follow-up settings could not be loaded.</p><button className="secondary-action" type="button" onClick={() => refresh().catch((error) => toast.error(error.message))}>Try again</button></div> : <>
+    {loading ? <div className="followup-panel" role="status" aria-label="Loading follow-up activity"><p>Loading follow-up settings…</p><div className="followup-activity-table-wrap"><table className="followup-activity-table"><thead><tr><th>Quotation</th><th>Stage</th><th>Phone</th><th>Due (IST)</th><th>Status</th><th>Details</th></tr></thead><tbody><TableSkeletonRows columns={6} /></tbody></table></div></div> : !form ? <div className="followup-panel"><p>Follow-up settings could not be loaded.</p><button className="secondary-action" type="button" onClick={() => refresh().catch((error) => toast.error(error.message))}>Try again</button></div> : <>
       <div className="followup-management-summary" aria-label="Follow-up delivery totals">
         <div><span className="followup-summary-icon"><CalendarClock size={20} /></span><span className="followup-summary-copy"><span>Scheduled</span><strong>{counts.pending || 0}</strong></span></div>
         <div><span className="followup-summary-icon"><Send size={20} /></span><span className="followup-summary-copy"><span>Sent</span><strong>{counts.sent || 0}</strong></span></div>

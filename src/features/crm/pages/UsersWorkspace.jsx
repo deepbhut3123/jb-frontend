@@ -7,6 +7,7 @@ import { can, isAdministrator } from "../../../utils/permissions.js";
 import { formatDisplayDate } from "../CrmUtils.jsx";
 import useInfiniteScroll from "../../../hooks/useInfiniteScroll.js";
 import LoadingButton from "../../../components/LoadingButton.jsx";
+import TableSkeletonRows from "../../../components/TableSkeletonRows.jsx";
 
 function UsersPanel({ users, setUsers, token }) {
   const currentUser = getSession()?.user;
@@ -188,10 +189,10 @@ function UsersPanel({ users, setUsers, token }) {
             onChange={(event) => { setSearch(event.target.value); setPage(1); }}
             placeholder="Search by name or email"
           />
-          {searching && <LoaderCircle className="module-search-spinner" size={15} aria-label="Searching" />}
         </label>
       </div>
       <div className="users-table-wrap" ref={tableWrapRef}>
+        <span className="loading-sr-only" role="status">{searching && page === 1 ? 'Loading accounts' : ''}</span>
         <table className="users-table">
           <thead>
             <tr>
@@ -206,7 +207,7 @@ function UsersPanel({ users, setUsers, token }) {
             </tr>
           </thead>
           <tbody>
-            {filteredUsers.length ? (
+            {searching && page === 1 ? <TableSkeletonRows columns={isAdmin ? 8 : 7} /> : filteredUsers.length ? (
               filteredUsers.map((user, index) => (
                 <tr key={user._id} data-record-id={user._id}>
                   <td>{index + 1}</td>
@@ -263,7 +264,7 @@ function UsersPanel({ users, setUsers, token }) {
             )}
           </tbody>
         </table>
-        <div ref={loadMoreRef} className="infinite-scroll-status" aria-live="polite">{searching && page > 1 ? <><LoaderCircle size={15} />Loading more accounts…</> : <span>{filteredUsers.length} of {pagination.total || 0} accounts</span>}</div>
+        <div ref={loadMoreRef} className="infinite-scroll-status" aria-live="polite">{searching && page === 1 ? <span>Loading accounts…</span> : searching && page > 1 ? <><LoaderCircle size={15} />Loading more accounts…</> : <span>{filteredUsers.length} of {pagination.total || 0} accounts</span>}</div>
       </div>
       {dialog?.mode !== "delete" && dialog && (
         <div

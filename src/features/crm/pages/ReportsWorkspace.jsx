@@ -19,6 +19,7 @@ import {
 } from 'lucide-react';
 import { toast } from 'react-toastify';
 import LoadingButton from '../../../components/LoadingButton.jsx';
+import TableSkeletonRows from '../../../components/TableSkeletonRows.jsx';
 import { api } from '../../../services/api.js';
 
 const dateInput = (date) => {
@@ -743,7 +744,11 @@ export default function ReportsWorkspace({ token }) {
             )}
           </div>
 
-          {!preview ? (
+          {loading ? (
+            <div className="report-preview-table-wrap" role="status" aria-label="Loading report preview">
+              <table><thead><tr><th>#</th><th>Record</th><th>Details</th><th>Status</th><th>Amount</th></tr></thead><tbody><TableSkeletonRows columns={5} /></tbody></table>
+            </div>
+          ) : !preview ? (
             <div className="report-empty-preview">
               <FileText size={48} strokeWidth={1.3} style={{ color: '#8c87a5' }} />
               <strong>No Report Generated Yet</strong>

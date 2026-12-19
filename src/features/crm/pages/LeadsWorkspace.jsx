@@ -12,6 +12,7 @@ import { formatDisplayDate } from "../CrmUtils.jsx";
 import { navigate } from "../../../utils/navigation.js";
 import useInfiniteScroll from "../../../hooks/useInfiniteScroll.js";
 import LoadingButton from "../../../components/LoadingButton.jsx";
+import TableSkeletonRows from "../../../components/TableSkeletonRows.jsx";
 
 const emptyCompanyPerson = { name: "", role: "", number: "", email: "" };
 
@@ -562,7 +563,6 @@ function LeadsPanel({ leads, setLeads, selectedLeadIds, setSelectedLeadIds, isAd
             }}
             placeholder="Search leads"
           />
-          {searching && <LoaderCircle className="module-search-spinner" size={15} aria-label="Searching" />}
         </label>
         <label className="lead-date-filter">
           <span>Date</span>
@@ -580,6 +580,7 @@ function LeadsPanel({ leads, setLeads, selectedLeadIds, setSelectedLeadIds, isAd
         </label>
       </div>
       <div className="leads-table-wrap" ref={tableWrapRef}>
+        <span className="loading-sr-only" role="status">{searching && page === 1 ? 'Loading leads' : ''}</span>
         <table className="leads-table">
           <thead>
             <tr>
@@ -597,7 +598,7 @@ function LeadsPanel({ leads, setLeads, selectedLeadIds, setSelectedLeadIds, isAd
             </tr>
           </thead>
           <tbody>
-            {filteredLeads.length ? (
+            {searching && page === 1 ? <TableSkeletonRows columns={11} /> : filteredLeads.length ? (
               filteredLeads.map((lead, index) => (
                 <tr
                   key={lead._id}
@@ -716,7 +717,7 @@ function LeadsPanel({ leads, setLeads, selectedLeadIds, setSelectedLeadIds, isAd
             )}
           </tbody>
         </table>
-        <div ref={loadMoreRef} className="infinite-scroll-status" aria-live="polite">{searching && page > 1 ? <><LoaderCircle size={15} />Loading more leads…</> : <span>{filteredLeads.length} of {pagination.total} leads</span>}</div>
+        <div ref={loadMoreRef} className="infinite-scroll-status" aria-live="polite">{searching && page === 1 ? <span>Loading leads…</span> : searching && page > 1 ? <><LoaderCircle size={15} />Loading more leads…</> : <span>{filteredLeads.length} of {pagination.total} leads</span>}</div>
       </div>
       {dialog && ["create", "edit"].includes(dialog.mode) && (
         <div

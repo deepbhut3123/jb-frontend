@@ -33,8 +33,6 @@
 .module-loading.is-loading { min-height: 580px; }
 .module-loading.is-loading > .module-loading-content { visibility: hidden; pointer-events: none; }
 .module-skeleton { position: absolute; inset: 0; z-index: 1; padding: 4px; }
-.module-loading-indicator { position: absolute; top: 50%; left: 50%; z-index: 2; display: inline-flex; align-items: center; gap: 10px; padding: 12px 18px; color: #392c98; font-size: .86rem; font-weight: 700; white-space: nowrap; background: #fff; border: 1px solid #deddea; border-radius: 999px; box-shadow: 0 10px 28px rgba(30, 27, 75, .14); transform: translate(-50%, -50%); }
-.module-loading-spinner { width: 18px; height: 18px; border: 2px solid #c9c5e8; border-top-color: #392c98; border-radius: 50%; animation: button-spin .7s linear infinite; }
 .loading-sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; border: 0; }
 .skeleton-block { display: block; width: 100%; height: 14px; border-radius: 6px; background: linear-gradient(90deg, #e5e5ee 25%, #f5f5fa 50%, #e5e5ee 75%); background-size: 200% 100%; animation: skeleton-shimmer 1.5s ease-in-out infinite; }
 .skeleton-heading, .skeleton-toolbar { display: flex; align-items: center; justify-content: space-between; gap: 24px; margin-bottom: 24px; }
@@ -63,26 +61,27 @@
 }
 
 /* Let each table card occupy the available page area and load more rows within its own scroll region. */
-.product-master-page, .leads-page, .user-management-page, .quotation-management-page {
+.product-master-page, .leads-page, .user-management-page, .quotation-management-page, .customers-page {
   height: 100%;
   min-height: 0;
   display: flex;
   flex-direction: column;
 }
-.product-master-page > .product-table-wrap, .leads-page > .leads-table-wrap, .user-management-page > .users-table-wrap, .quotation-management-page > .quotation-table-wrap {
+.product-master-page > .product-table-wrap, .leads-page > .leads-table-wrap, .user-management-page > .users-table-wrap, .quotation-management-page > .quotation-table-wrap, .customers-page > .product-table-wrap {
   flex: 1 1 auto;
   min-height: 0;
   max-height: none;
 }
 @media (min-width: 601px) {
-  .product-master-page > .product-table-wrap, .leads-page > .leads-table-wrap, .user-management-page > .users-table-wrap, .quotation-management-page > .quotation-table-wrap {
+  .product-master-page > .product-table-wrap, .leads-page > .leads-table-wrap, .user-management-page > .users-table-wrap, .quotation-management-page > .quotation-table-wrap, .customers-page > .product-table-wrap {
     flex: 1 1 auto;
     height: auto;
     max-height: none;
   }
 }
 @media (max-width: 900px) {
-  .product-master-page, .leads-page, .user-management-page, .quotation-management-page { height: auto; min-height: 0; }
+  .product-master-page, .leads-page, .user-management-page, .quotation-management-page, .customers-page { height: auto; min-height: 0; }
+  .customers-page > .product-table-wrap { max-height: min(520px, max(180px, calc(100dvh - 300px))); }
 }
 .crm-content { padding-bottom: 12px; }
 
@@ -92,7 +91,7 @@
   }
 }
 @media (prefers-reduced-motion: reduce) {
-  .skeleton-block, .button-spinner, .module-loading-spinner { animation: none; }
+  .skeleton-block, .button-spinner { animation: none; }
 }
 body { margin: 0; min-width: 320px; min-height: 100vh; overflow: hidden; }
 body { font-family: inherit; }
@@ -720,6 +719,9 @@ h1 em { color: #d36517; font-style: normal; }
 .quotation-table { width: 100%; min-width: 1120px; border-collapse: collapse; text-align: left; }
 .quotation-table th { padding: 14px 18px; background: #f7f7fb; color: #85849a; font-size: .68rem; letter-spacing: .09em; text-transform: uppercase; }
 .quotation-table td { padding: 15px 18px; border-top: 1px solid #eeeeF4; color: #68677c; font-size: .8rem; }
+.table-skeleton-row td { height: 65px; }
+.table-skeleton-line { height: 12px; max-width: 100%; }
+.table-skeleton-secondary { width: 55%; height: 9px; margin-top: 10px; }
 .quotation-table td:first-child, .quotation-table td:nth-child(2) { display: table-cell; vertical-align: middle; }
 .quotation-table .quotation-company-column > strong, .quotation-table .quotation-company-column > small { display: block; }
 .quotation-table-meta { display: flex; align-items: center; flex-wrap: wrap; gap: 5px; margin-bottom: 7px; }

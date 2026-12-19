@@ -10,6 +10,7 @@ import { formatDisplayDate } from "../CrmUtils.jsx";
 import { navigate } from '../../../utils/navigation.js';
 import useInfiniteScroll from '../../../hooks/useInfiniteScroll.js';
 import LoadingButton from '../../../components/LoadingButton.jsx';
+import TableSkeletonRows from '../../../components/TableSkeletonRows.jsx';
 import { quotationItemUnit } from '../../../utils/quotationUnit.js';
 
 const quotationStatuses = ["Draft", "Sent", "Accepted", "Rejected"];
@@ -105,6 +106,7 @@ function QuotationsPanel({ quotations, setQuotations, leads, token, products }) 
   const previewUrl = useRef(null);
   const previewRequest = useRef(0);
   const [filter, setFilter] = useState("All");
+  const [listVersion, setListVersion] = useState(0);
   const [dateRange, setDateRange] = useState("all");
   const [page, setPage] = useState(1);
   const [pagination, setPagination] = useState({ total: 0, totalPages: 1 });
@@ -150,10 +152,7 @@ function QuotationsPanel({ quotations, setQuotations, leads, token, products }) 
       return { rootId, revisions: orderedRevisions, latest: orderedRevisions.at(-1) };
     }).sort((a, b) => new Date(b.latest.createdAt) - new Date(a.latest.createdAt));
   }, [quotations]);
-  const visibleQuotationGroups = useMemo(() => {
-    return quotationGroups.filter((group) => filter === "All" || (filter === "Revised" ? group.revisions.length > 1 : group.latest.status === filter));
-  }, [filter, quotationGroups]);
-
+  const showTableSkeleton = searching && page === 1;
   useEffect(() => () => {
     previewRequest.current += 1;
     if (previewUrl.current) URL.revokeObjectURL(previewUrl.current);
@@ -165,7 +164,7 @@ function QuotationsPanel({ quotations, setQuotations, leads, token, products }) 
   }, [search]);
 
   useEffect(() => {
-    const params = { page, limit: 10 };
+    const params = { page, limit: 10, status: filter };
     if (dateRange !== "all") {
       if (dateRange === "month") { params.dateFrom = dayjs().startOf("month").format("YYYY-MM-DD"); params.dateTo = dayjs().add(1, "month").startOf("month").format("YYYY-MM-DD"); }
       else if (dateRange === "lastMonth") { params.dateFrom = dayjs().subtract(1, "month").startOf("month").format("YYYY-MM-DD"); params.dateTo = dayjs().startOf("month").format("YYYY-MM-DD"); }
@@ -181,7 +180,8 @@ function QuotationsPanel({ quotations, setQuotations, leads, token, products }) 
       setQuotations((current) => page === 1 ? (response.quotations || []) : [...current, ...(response.quotations || []).filter((quotation) => !current.some((item) => String(item._id) === String(quotation._id)))]);
       setPagination(response.pagination || { total: response.quotations?.length || 0, totalPages: 1 });
     }).catch((error) => currentRequest === searchRequestId.current && toast.error(error.message)).finally(() => { if (currentRequest === searchRequestId.current) setSearching(false); });
-  }, [dateRange, debouncedSearch, page, setQuotations, token]);
+  }, [dateRange, debouncedSearch, filter, listVersion, page, setQuotations, token]);
+  function refreshList() { setPage(1); setListVersion((current) => current + 1); }
   function commitQuotations(updater) {
     setQuotations((current) => {
       const next = typeof updater === "function" ? updater(current) : updater;
@@ -274,6 +274,7 @@ function QuotationsPanel({ quotations, setQuotations, leads, token, products }) 
     try {
       const result = await api.updateQuotationStatus(token, id, status);
       commitQuotations((current) => current.map((item) => item._id === id ? result.quotation : item));
+      refreshList();
       toast.success("Quotation status updated.");
     } catch (error) { toast.error(error.message); }
     finally { setPendingStatuses((current) => { const next = { ...current }; delete next[id]; return next; }); }
@@ -358,13 +359,14 @@ function QuotationsPanel({ quotations, setQuotations, leads, token, products }) 
       setDialog(null);
       toast.success(message);
     } catch (error) { toast.error(sendEmail && savedQuotation ? `Quotation saved, but email could not be sent: ${error.message}` : error.message); }
-    finally { savingRef.current = false; setSaving(false); setSendingEmail(false); }
+    finally { if (savedQuotation) refreshList(); savingRef.current = false; setSaving(false); setSendingEmail(false); }
   }
 
   async function deleteQuotation() {
     try {
       await api.deleteQuotation(token, dialog.quotation._id);
       commitQuotations((current) => current.filter((item) => item._id !== dialog.quotation._id));
+      refreshList();
       setDialog(null);
       toast.success("Quotation deleted successfully.");
     } catch (error) { toast.error(error.message); }
@@ -569,16 +571,17 @@ function QuotationsPanel({ quotations, setQuotations, leads, token, products }) 
       </div>
       <div className="quotation-toolbar">
         <div className="quotation-filter-tabs">
-          {["All", ...quotationStatuses, "Revised"].map((item) => <button className={filter === item ? "active" : ""} type="button" key={item} onClick={() => setFilter(item)}>{item}</button>)}
+          {["All", ...quotationStatuses, "Revised"].map((item) => <button className={filter === item ? "active" : ""} type="button" key={item} onClick={() => { if (filter === item) return; setSearching(true); setFilter(item); setPage(1); setQuotations([]); setPagination({ total: 0, totalPages: 1 }); }}>{item}</button>)}
         </div>
-        <label className="user-search quotation-search"><Search size={16} /><input value={search} onChange={(event) => { setSearch(event.target.value); setPage(1); }} placeholder="Search quotations" />{searching && <LoaderCircle className="quotation-search-spinner" size={15} aria-label="Searching" />}</label>
+        <label className="user-search quotation-search"><Search size={16} /><input value={search} onChange={(event) => { setSearch(event.target.value); setPage(1); }} placeholder="Search quotations" /></label>
         <label className="lead-date-filter"><span>Date</span><Select className="antd-crm-select quotation-date-select" value={dateRange} showSearch optionFilterProp="label" onChange={(value) => { setDateRange(value); setPage(1); }} options={[{ value: "month", label: "Current month" }, { value: "lastMonth", label: "Last month" }, { value: "lastYear", label: "Last year" }, { value: "today", label: "Today" }, { value: "7", label: "Last 7 days" }, { value: "30", label: "Last 30 days" }, { value: "all", label: "All time" }]} /></label>
       </div>
       <div className="quotation-table-wrap" ref={tableWrapRef}>
+        <span className="loading-sr-only" role="status">{showTableSkeleton ? "Loading quotations" : ""}</span>
         <table className="quotation-table">
           <thead><tr><th scope="col">S.No.</th><th>Quotation</th><th className="quotation-company-column">Company</th><th>Quotation date</th>{showMargin && <><th>Minimum price</th><th>Margin %</th></>}<th>Amount</th><th className="quotation-status-column">Status</th><th>Contact</th><th>Created by</th><th>Convert To</th><th className="actions-heading">Actions</th></tr></thead>
           <tbody>
-            {visibleQuotationGroups.length ? visibleQuotationGroups.map((group, index) => { const quotation = group.latest; const conversionStage = quotation.conversionStage || 'quotation'; const conversionOptions = [
+            {showTableSkeleton ? <TableSkeletonRows columns={showMargin ? 12 : 10} /> : quotationGroups.length ? quotationGroups.map((group, index) => { const quotation = group.latest; const conversionStage = quotation.conversionStage || 'quotation'; const conversionOptions = [
               ...(canCreateSalesOrder || quotation.salesOrderId ? [{ value: 'salesOrder', label: quotation.salesOrderId ? 'Sales Order (created)' : 'Sales Order' }] : []),
               ...(canCreateProformaInvoice || quotation.proformaInvoiceId ? [{ value: 'proforma', label: quotation.proformaInvoiceId ? 'Proforma Invoice (created)' : 'Proforma Invoice' }] : []),
               ...(canCreateInvoice || quotation.invoiceId ? [{ value: 'invoice', label: quotation.invoiceId ? 'Invoice (created)' : 'Invoice' }] : []),
@@ -596,7 +599,7 @@ function QuotationsPanel({ quotations, setQuotations, leads, token, products }) 
             ); }) : <tr><td className="empty-table" colSpan={showMargin ? 12 : 10}>No quotations found for this filter.</td></tr>}
           </tbody>
         </table>
-        <div ref={loadMoreRef} className="infinite-scroll-status" aria-live="polite">{searching && page > 1 ? <><LoaderCircle size={15} />Loading more quotations…</> : <span>{quotations.length} of {pagination.total || 0} quotations</span>}</div>
+        <div ref={loadMoreRef} className="infinite-scroll-status" aria-live="polite">{showTableSkeleton ? <span>Loading quotations…</span> : searching && page > 1 ? <><LoaderCircle size={15} />Loading more quotations…</> : <span>{quotationGroups.length} of {pagination.total || 0} quotations</span>}</div>
       </div>
       {dialog?.mode === "history" && (
         <div className="modal-backdrop" role="presentation" onMouseDown={(event) => event.target === event.currentTarget && setDialog(null)}>
